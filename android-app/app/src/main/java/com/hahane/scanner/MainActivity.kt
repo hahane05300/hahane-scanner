@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -74,6 +75,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private lateinit var overlay: ScanOverlayView
+    private lateinit var dbButton: Button
     private lateinit var flashButton: Button
     private lateinit var listButton: Button
     private lateinit var hintText: TextView
@@ -81,6 +83,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var manualButton: Button
     private lateinit var resultCard: View
     private lateinit var resultTitle: TextView
+    private lateinit var jamsuneBadge: TextView
+    private lateinit var jamsuneDetail: TextView
     private lateinit var coverImage: ImageView
     private lateinit var resultAuthor: TextView
     private lateinit var resultMeta: TextView
@@ -138,12 +142,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    // 잠수네 단계 DB(jamsune_index.json) 파일 선택기 — SAF(OpenDocument), 저장소 권한 불필요
+    private val dbFilePicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importJamsuneDb(uri)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         previewView = findViewById(R.id.previewView)
         overlay = findViewById(R.id.overlay)
+        dbButton = findViewById(R.id.dbButton)
         flashButton = findViewById(R.id.flashButton)
         listButton = findViewById(R.id.listButton)
         hintText = findViewById(R.id.hintText)
@@ -151,6 +162,8 @@ class MainActivity : AppCompatActivity() {
         manualButton = findViewById(R.id.manualButton)
         resultCard = findViewById(R.id.resultCard)
         resultTitle = findViewById(R.id.resultTitle)
+        jamsuneBadge = findViewById(R.id.jamsuneBadge)
+        jamsuneDetail = findViewById(R.id.jamsuneDetail)
         coverImage = findViewById(R.id.coverImage)
         resultAuthor = findViewById(R.id.resultAuthor)
         resultMeta = findViewById(R.id.resultMeta)
@@ -170,8 +183,18 @@ class MainActivity : AppCompatActivity() {
         prefs = getSharedPreferences("hahane_scanner", Context.MODE_PRIVATE)
         loadHistory()
         updateListButton()
+        updateDbButton()
         setupVibrator()
         setupListeners()
+
+        // 앱 내부 전용 저장소에 저장해 둔 잠수네 단계 DB 자동 로드 (백그라운드)
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                JamsuneDb.loadFromInternal(applicationContext)
+            }
+            updateDbButton()
+            if (ok && resultCard.visibility == View.VISIBLE) refreshJamsuneForCard()
+        }
 
         if (hasCameraPermission()) {
             permissionPanel.visibility = View.GONE
@@ -216,6 +239,7 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- UI 세팅
 
     private fun setupListeners() {
+        dbButton.setOnClickListener { showDbDialog() }
         flashButton.setOnClickListener { toggleFlash() }
         listButton.setOnClickListener { showHistoryDialog() }
         manualButton.setOnClickListener { showManualInput() }
@@ -484,6 +508,13 @@ class MainActivity : AppCompatActivity() {
         resultCard.visibility = View.VISIBLE
         resultTitle.text = "책 정보를 찾는 중…"
         resultTitle.textSize = 18f
+        jamsuneBadge.visibility = View.GONE
+        if (!JamsuneDb.isLoaded()) {
+            jamsuneDetail.text = "잠수네 단계 보려면 상단 '단계DB'에서 파일 등록"
+            jamsuneDetail.visibility = View.VISIBLE
+        } else {
+            jamsuneDetail.visibility = View.GONE
+        }
         resultAuthor.visibility = View.GONE
         resultMeta.visibility = View.GONE
         resultIsbn.text = "ISBN $isbn"
@@ -542,12 +573,16 @@ class MainActivity : AppCompatActivity() {
         btnResume.isEnabled = true
         btnResume.text = "계속 찍기"
         btnList.visibility = View.VISIBLE
+
+        // 잠수네 책나무 단계 배지 (DB 등록 시 즉시 조회 — 수 ms)
+        updateJamsuneBadge(info.title, info.authors)
     }
 
     private fun showNotFoundState(isbn: String) {
         resultCard.visibility = View.VISIBLE
         resultTitle.text = "책 정보를 찾지 못했어요"
         resultTitle.textSize = 18f
+        updateJamsuneUnknown()
         resultAuthor.visibility = View.GONE
         resultMeta.visibility = View.VISIBLE
         resultMeta.text = "ISBN은 인식됐어요. 복사하거나 목록에 저장할 수 있어요."
@@ -571,6 +606,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun resumeScanning() {
         resultCard.visibility = View.GONE
+        jamsuneBadge.visibility = View.GONE
+        jamsuneDetail.visibility = View.GONE
         currentIsbn = null
         currentInfo = null
         currentCover = null
@@ -579,6 +616,150 @@ class MainActivity : AppCompatActivity() {
         lastCandidateAt = 0L
         paused = false
         overlay.scanning = true
+    }
+
+    // ---------------------------------------------------------------- 잠수네 단계 DB (jamsune_index.json)
+
+    private fun updateDbButton() {
+        if (JamsuneDb.isLoaded()) {
+            val count = String.format("%,d", JamsuneDb.count())
+            dbButton.text = "단계DB\n✓ $count"
+            dbButton.setTextColor(Color.WHITE)
+            dbButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#16A34A"))
+        } else {
+            dbButton.text = "단계DB\n미등록"
+            dbButton.setTextColor(Color.parseColor("#F3F4F6"))
+            dbButton.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#40FFFFFF"))
+        }
+    }
+
+    private fun showDbDialog() {
+        val wasScanning = !paused && resultCard.visibility != View.VISIBLE
+        if (wasScanning) {
+            paused = true
+            overlay.scanning = false
+        }
+        val message = if (JamsuneDb.isLoaded()) {
+            val detail = JamsuneDb.countsDetailText()
+            val sb = StringBuilder()
+            sb.append("현재 저장된 단계 DB: ")
+                .append(String.format("%,d", JamsuneDb.count()))
+                .append("권\n")
+                .append(JamsuneDb.summaryText())
+            if (detail.isNotBlank()) {
+                sb.append("\n\n").append(detail)
+            }
+            sb.append("\n\n파일을 다시 불러오면 새 목록으로 바꿀 수 있어요.")
+            sb.toString()
+        } else {
+            "아직 잠수네 단계 DB가 등록되지 않았어요.\n\n" +
+                "jamsune_index.json 파일을 한 번만 불러오면 바코드를 찍을 때 " +
+                "잠수네 책나무 단계(J0~J10 · K4~K10)와 음원 표시가 바로 떠요.\n\n" +
+                "① 아래 '파일 불러오기'를 누르고\n" +
+                "② 폰에 저장된 jamsune_index.json을 고르세요."
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("📚 잠수네 단계 DB")
+            .setMessage(message)
+            .setPositiveButton("파일 불러오기") { _, _ ->
+                try {
+                    dbFilePicker.launch(arrayOf("application/json", "*/*"))
+                } catch (_: Exception) {
+                    toast("파일 선택기를 열 수 없어요")
+                }
+            }
+            .setNegativeButton("닫기", null)
+            .create()
+        dialog.setOnDismissListener {
+            if (wasScanning && resultCard.visibility != View.VISIBLE) {
+                paused = false
+                overlay.scanning = true
+            }
+        }
+        dialog.show()
+    }
+
+    private fun importJamsuneDb(uri: Uri) {
+        toast("단계 DB를 불러오는 중…")
+        lifecycleScope.launch {
+            val n = withContext(Dispatchers.IO) {
+                try {
+                    JamsuneDb.installFromUri(applicationContext, uri)
+                } catch (_: Exception) {
+                    -1
+                }
+            }
+            updateDbButton()
+            if (n > 0) {
+                toast("잠수네 단계 DB ${String.format("%,d", n)}권 등록 완료!")
+                if (resultCard.visibility == View.VISIBLE) refreshJamsuneForCard()
+            } else {
+                toast("파일을 읽지 못했어요. jamsune_index.json 파일인지 확인해 주세요.")
+            }
+        }
+    }
+
+    private fun refreshJamsuneForCard() {
+        val info = currentInfo
+        if (info != null) {
+            updateJamsuneBadge(info.title, info.authors)
+        } else if (currentIsbn != null && resultProgress.visibility != View.VISIBLE) {
+            updateJamsuneUnknown()
+        }
+    }
+
+    private fun roundedBadge(colorHex: String): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.parseColor(colorHex))
+        cornerRadius = dp(10).toFloat()
+    }
+
+    private fun updateJamsuneBadge(title: String?, authors: String?) {
+        if (!JamsuneDb.isLoaded()) {
+            jamsuneBadge.visibility = View.GONE
+            jamsuneDetail.text = "잠수네 단계 보려면 상단 '단계DB'에서 파일 등록"
+            jamsuneDetail.visibility = View.VISIBLE
+            return
+        }
+        val match = JamsuneDb.find(title, authors)
+        if (match == null) {
+            jamsuneBadge.text = "잠수네 책나무 미등재"
+            jamsuneBadge.background = roundedBadge("#9CA3AF")
+            jamsuneBadge.visibility = View.VISIBLE
+            jamsuneDetail.text = "잠수네 책나무 목록에 없는 책이에요"
+            jamsuneDetail.visibility = View.VISIBLE
+            return
+        }
+        val isKorean = match.level.startsWith("K")
+        val levelLabel = match.level.ifBlank { "등재" }
+        val category = match.category.ifBlank { if (isKorean) "한글책" else "영어책" }
+        val text = StringBuilder()
+        if (isKorean) {
+            text.append("📗 ").append(levelLabel).append(" · ").append(category)
+            jamsuneBadge.background = roundedBadge("#16A34A")
+        } else {
+            text.append("📘 ").append(levelLabel).append(" · ").append(category)
+            jamsuneBadge.background = roundedBadge("#4F46E5")
+        }
+        if (match.hasAudio) text.append("  🎧 음원")
+        jamsuneBadge.text = text.toString()
+        jamsuneBadge.visibility = View.VISIBLE
+
+        val detail = StringBuilder("잠수네 등재: ")
+        detail.append(match.origTitle.ifBlank { title ?: "" })
+        if (match.author.isNotBlank()) detail.append(" · ").append(match.author)
+        jamsuneDetail.text = detail.toString()
+        jamsuneDetail.visibility = View.VISIBLE
+    }
+
+    private fun updateJamsuneUnknown() {
+        jamsuneBadge.visibility = View.GONE
+        if (!JamsuneDb.isLoaded()) {
+            jamsuneDetail.text = "잠수네 단계 보려면 상단 '단계DB'에서 파일 등록"
+            jamsuneDetail.visibility = View.VISIBLE
+        } else {
+            jamsuneDetail.text = "제목을 찾지 못해 잠수네 단계를 확인할 수 없어요"
+            jamsuneDetail.visibility = View.VISIBLE
+        }
     }
 
     // ---------------------------------------------------------------- 우리집 책장 등록 (피클 「하하네 도서」 연동)
