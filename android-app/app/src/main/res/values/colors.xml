@@ -2,4 +2,9 @@
 <resources>
     <color name="hahane_green">#16A34A</color>
     <color name="hahane_dark">#111827</color>
+    <color name="hahane_olive">#5A7D1E</color>
+    <color name="hahane_olive_light">#668A20</color>
+    <color name="hahane_olive_accent">#B5CC7A</color>
+    <color name="hahane_charcoal">#141414</color>
+    <color name="hahane_paper">#F4F6EF</color>
 </resources>

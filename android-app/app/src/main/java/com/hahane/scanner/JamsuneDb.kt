@@ -31,6 +31,23 @@ object JamsuneDb {
         val origTitle: String
     ) {
         val authorTokens: Set<String> by lazy { authorTokens(author) }
+
+        /** 화면에 보여 줄 제목 (원제가 비면 정규화 제목) */
+        val displayTitle: String get() = origTitle.ifBlank { normTitle }
+
+        val isKorean: Boolean get() = level.startsWith("K")
+
+        val levelLabel: String get() = level.ifBlank { "등재" }
+
+        val categoryLabel: String
+            get() = category.ifBlank { if (isKorean) "한글책" else "영어책" }
+
+        // 홈 화면 검색용 소문자 인덱스 (한 번만 만든다)
+        private val searchIndex: String by lazy {
+            (normTitle + " " + origTitle + " " + author + " " + category).lowercase()
+        }
+
+        internal fun matchesLower(token: String): Boolean = searchIndex.contains(token)
     }
 
     data class Match(
@@ -187,6 +204,108 @@ object JamsuneDb {
         levelCounts = counts
         loadedCount = list.size
         return true
+    }
+
+    // ------------------------------------------------------------------ 홈 화면 탐색용
+
+    fun allEntries(): List<Entry> = entries
+
+    /** 레벨별 (예: "J4") 책 목록 */
+    fun entriesForLevel(level: String): List<Entry> = entries.filter { it.level == level }
+
+    /** 레벨 범위 (예: "J", 0, 10 → J0~J10) */
+    fun entriesForLevels(prefix: String, from: Int, to: Int): List<Entry> {
+        val set = (from..to).map { prefix + it }.toHashSet()
+        return entries.filter { it.level in set }
+    }
+
+    /** 음원 있는 책 (hasAudio == 1) */
+    fun audioEntries(): List<Entry> = entries.filter { it.hasAudio }
+
+    /** 표지·목록에 같은 책이 반복되지 않게 (제목+단계) 중복을 걸러 낸다 */
+    fun distinctForDisplay(list: List<Entry>): List<Entry> {
+        val seen = HashSet<String>(list.size * 2)
+        val out = ArrayList<Entry>(list.size)
+        for (e in list) {
+            val key = e.displayTitle.lowercase() + "|" + e.level
+            if (seen.add(key)) out.add(e)
+        }
+        return out
+    }
+
+    fun levelOrder(level: String): Int {
+        val n = level.drop(1).toIntOrNull() ?: 99
+        return when {
+            level.startsWith("J") -> n
+            level.startsWith("K") -> 100 + n
+            else -> 500
+        }
+    }
+
+    private val WHITESPACE_RE = Regex("\\s+")
+
+    /**
+     * 제목·저자·분류 실시간 검색 (최대 limit권).
+     * 레벨 문자열("J4")을 넣으면 그 단계 책을 돌려준다.
+     */
+    fun search(query: String, limit: Int = 80): List<Entry> {
+        if (loadedCount <= 0) return emptyList()
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+
+        val upper = q.uppercase()
+        if (levelCounts.containsKey(upper)) {
+            return distinctForDisplay(entriesForLevel(upper))
+                .sortedWith(compareBy({ it.displayTitle.lowercase() }))
+                .take(limit)
+        }
+
+        val qLower = q.lowercase()
+        val tokens = qLower.split(WHITESPACE_RE).filter { it.isNotEmpty() }
+        if (tokens.isEmpty()) return emptyList()
+        val compact = qLower.filter { !it.isWhitespace() }
+
+        val scored = ArrayList<Pair<Entry, Int>>(256)
+        for (e in entries) {
+            var ok = true
+            for (t in tokens) {
+                if (!e.matchesLower(t)) {
+                    ok = false
+                    break
+                }
+            }
+            if (!ok) {
+                // 띄어쓰기를 무시한 일치 (예: "magic treehouse" → magictreehouse)
+                if (compact.length < 2 || !e.normTitle.contains(compact)) continue
+            }
+            val titleLower = e.displayTitle.lowercase()
+            val score = when {
+                titleLower == qLower -> 0
+                titleLower.startsWith(qLower) -> 1
+                e.normTitle.startsWith(compact) -> 2
+                titleLower.contains(qLower) -> 3
+                e.normTitle.contains(compact) -> 4
+                else -> 5
+            }
+            scored.add(e to score)
+        }
+        scored.sortWith(
+            compareBy<Pair<Entry, Int>>(
+                { it.second },
+                { levelOrder(it.first.level) },
+                { it.first.displayTitle.lowercase() }
+            )
+        )
+        val out = ArrayList<Entry>(limit)
+        val seen = HashSet<String>(limit * 2)
+        for ((e, _) in scored) {
+            val key = e.displayTitle.lowercase() + "|" + e.level
+            if (seen.add(key)) {
+                out.add(e)
+                if (out.size >= limit) break
+            }
+        }
+        return out
     }
 
     // ------------------------------------------------------------------ 매칭
