@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0d12" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>하하네 책 바코드 스캐너</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --panel: #161a23;
+      --line: rgba(255,255,255,0.14);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --danger: #ef4444;
+      --ok: #22c55e;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+      overflow: hidden;
+    }
+    .app {
+      position: relative; width: 100%; height: 100%; display: flex; flex-direction: column;
+    }
+    /* 카메라 전체 배경 */
+    .camera-stage {
+      position: relative; flex: 1; background: #000; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #reader {
+      width: 100%; height: 100%;
+    }
+    #reader video {
+      width: 100% !important; height: 100% !important; object-fit: cover !important;
+    }
+    #reader__scan_region { height: 100% !important; }
+    #reader__dashboard { display: none !important; }
+
+    /* 상단 바 */
+    .top-bar {
+      position: absolute; top: 0; left: 0; right: 0; z-index: 20;
+      padding: calc(14px + env(safe-area-inset-top)) 16px 12px;
+      display: flex; align-items: center; justify-content: space-between;
+      background: linear-gradient(180deg, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0) 100%);
+    }
+    .icon-btn {
+      width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.14); backdrop-filter: blur(8px);
+      color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .icon-btn.active { background: #facc15; color: #111; border-color: #facc15; }
+    .top-title { text-align: center; }
+    .top-title h1 { margin: 0; font-size: 16px; font-weight: 700; }
+    .top-title p { margin: 3px 0 0; font-size: 12px; color: rgba(255,255,255,0.85); }
+
+    /* 중앙 네모 스캔 가이드 */
+    .guide-wrap {
+      position: absolute; inset: 0; z-index: 10; pointer-events: none;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .guide-box {
+      width: min(82vw, 320px); height: 144px;
+      border: 2.5px solid rgba(255,255,255,0.92);
+      border-radius: 16px;
+      box-shadow: 0 0 0 9999px rgba(0,0,0,0.45);
+      position: relative; display: flex; align-items: center; justify-content: center;
+    }
+    .scan-line {
+      width: 88%; height: 2.5px; background: var(--danger);
+      box-shadow: 0 0 10px rgba(239,68,68,0.9);
+      border-radius: 2px;
+      animation: pulse 1.6s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.95; transform: scaleX(0.98); }
+      50% { opacity: 0.55; transform: scaleX(1.02); }
+    }
+
+    /* 하단 컨트롤 */
+    .bottom-bar {
+      position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
+      padding: 16px 20px calc(20px + env(safe-area-inset-bottom));
+      background: linear-gradient(0deg, rgba(0,0,0,0.86) 0%, rgba(0,0,0,0.45) 70%, rgba(0,0,0,0) 100%);
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .zoom-row {
+      display: flex; align-items: center; gap: 12px; font-size: 13px; color: rgba(255,255,255,0.9);
+    }
+    .zoom-row input[type="range"] {
+      flex: 1; accent-color: var(--accent); height: 5px;
+    }
+    .action-row {
+      display: flex; gap: 10px; justify-content: center;
+    }
+    .pill-btn {
+      flex: 1; max-width: 170px; padding: 12px 14px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.22); background: rgba(30,35,48,0.88);
+      color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .status-note {
+      text-align: center; font-size: 11px; color: rgba(255,255,255,0.65);
+    }
+
+    /* 결과/목록 시트 */
+    .sheet {
+      position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.65);
+      display: none; align-items: flex-end; justify-content: center;
+    }
+    .sheet.open { display: flex; }
+    .sheet-card {
+      width: 100%; max-width: 520px; max-height: 84vh; overflow-y: auto;
+      background: var(--panel); border-top-left-radius: 20px; border-top-right-radius: 20px;
+      padding: 20px 18px calc(24px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--line);
+    }
+    .sheet-head {
+      display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;
+    }
+    .sheet-head h2 { margin: 0; font-size: 17px; }
+    .book-preview {
+      display: flex; gap: 14px; background: rgba(255,255,255,0.04);
+      border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+    }
+    .book-preview img {
+      width: 78px; height: 110px; object-fit: cover; border-radius: 8px; background: #262b38;
+      flex-shrink: 0;
+    }
+    .book-info h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.35; }
+    .book-info p { margin: 4px 0; font-size: 13px; color: var(--muted); }
+    .btn-row { display: flex; gap: 8px; margin-top: 14px; }
+    .btn-primary, .btn-secondary {
+      flex: 1; padding: 12px; border-radius: 12px; border: none; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-secondary { background: rgba(255,255,255,0.1); color: #fff; }
+    .input-box {
+      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+      background: #0f131b; color: #fff; font-size: 15px; margin-bottom: 10px;
+    }
+    .saved-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .saved-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.04);
+      border: 1px solid var(--line); font-size: 13px;
+    }
+    .saved-item strong { display: block; font-size: 14px; margin-bottom: 2px; }
+    .saved-item span { color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="camera-stage">
+      <div id="reader"></div>
+
+      <div class="top-bar">
+        <button class="icon-btn" id="listBtn" title="찍은 책 목록">📚<span id="countBadge" style="font-size:11px;margin-left:2px;">0</span></button>
+        <div class="top-title">
+          <h1>바코드 스캔</h1>
+          <p id="statusText">바코드를 네모 안에 맞춰 주세요</p>
+        </div>
+        <button class="icon-btn" id="flashBtn" title="플래시">⚡</button>
+      </div>
+
+      <div class="guide-wrap">
+        <div class="guide-box"><div class="scan-line"></div></div>
+      </div>
+
+      <div class="bottom-bar">
+        <div class="zoom-row" id="zoomRow" style="display:none;">
+          <span>확대</span>
+          <input type="range" id="zoomRange" min="1" max="3" step="0.1" value="1" />
+        </div>
+        <div class="action-row">
+          <button class="pill-btn" id="manualBtn">ISBN 직접 입력</button>
+          <button class="pill-btn" id="searchBtn">🔍 책 검색</button>
+        </div>
+        <div class="status-note">인식 엔진: 실시간 카메라 · EAN-13 책 바코드</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 결과 시트 -->
+  <div class="sheet" id="resultSheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2 id="sheetTitle">책 정보</h2>
+        <button class="icon-btn" onclick="closeSheet('resultSheet')" style="width:34px;height:34px;font-size:15px;">✕</button>
+      </div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+
+  <!-- 직접 입력/검색 시트 -->
+  <div class="sheet" id="inputSheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2 id="inputTitle">ISBN 직접 입력</h2>
+        <button class="icon-btn" onclick="closeSheet('inputSheet')" style="width:34px;height:34px;font-size:15px;">✕</button>
+      </div>
+      <input class="input-box" id="queryInput" placeholder="예: 9788953946729 또는 책 제목" />
+      <button class="btn-primary" onclick="runManualLookup()" style="width:100%;">조회하기</button>
+    </div>
+  </div>
+
+  <!-- 스캔한 목록 시트 -->
+  <div class="sheet" id="listSheet">
+    <div class="sheet-card">
+      <div class="sheet-head">
+        <h2>스캔한 책 목록 (<span id="listCount">0</span>권)</h2>
+        <button class="icon-btn" onclick="closeSheet('listSheet')" style="width:34px;height:34px;font-size:15px;">✕</button>
+      </div>
+      <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
+        <button class="btn-primary" onclick="copyBooksText()">📋 목록 복사</button>
+        <button class="btn-secondary" onclick="clearSavedBooks()">전체 비우기</button>
+      </div>
+      <div class="saved-list" id="savedList"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "hahane_scanned_books_v1";
+    let html5QrCode = null;
+    let scanning = false;
+    let flashOn = false;
+    let savedBooks = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    function updateBadge() {
+      document.getElementById("countBadge").textContent = savedBooks.length;
+      document.getElementById("listCount").textContent = savedBooks.length;
+    }
+
+    function saveBookRecord(book) {
+      if (!savedBooks.some(b => b.isbn === book.isbn && book.isbn)) {
+        savedBooks.unshift(book);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedBooks));
+        updateBadge();
+      }
+    }
+
+    async function startCamera() {
+      if (scanning) return;
+      document.getElementById("statusText").textContent = "바코드를 네모 안에 맞춰 주세요";
+      try {
+        if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          {
+            fps: 12,
+            qrbox: { width: 280, height: 130 },
+            formatsToSupport: [
+              Html5QrcodeSupportedFormats.EAN_13,
+              Html5QrcodeSupportedFormats.EAN_8,
+              Html5QrcodeSupportedFormats.UPC_A
+            ]
+          },
+          onBarcodeDetected
+        );
+        scanning = true;
+        setupCameraCapabilities();
+      } catch (err) {
+        document.getElementById("statusText").textContent = "카메라를 켤 수 없어요 (권한 또는 HTTPS 확인)";
+      }
+    }
+
+    async function stopCamera() {
+      if (!html5QrCode || !scanning) return;
+      try { await html5QrCode.stop(); } catch (_) {}
+      scanning = false;
+    }
+
+    function setupCameraCapabilities() {
+      try {
+        const track = html5QrCode.getRunningTrackCameraCapabilities && html5QrCode.getRunningTrackCameraCapabilities();
+        if (track && track.zoomFeature && track.zoomFeature().isSupported()) {
+          const z = track.zoomFeature();
+          const range = document.getElementById("zoomRange");
+          range.min = z.min();
+          range.max = Math.min(z.max(), 4);
+          range.step = z.step() || 0.1;
+          range.value = z.value();
+          document.getElementById("zoomRow").style.display = "flex";
+          range.oninput = () => z.apply(parseFloat(range.value));
+        }
+      } catch (_) {}
+    }
+
+    document.getElementById("flashBtn").onclick = async () => {
+      if (!html5QrCode || !scanning) return;
+      try {
+        const cap = html5QrCode.getRunningTrackCameraCapabilities();
+        if (cap && cap.torchFeature && cap.torchFeature().isSupported()) {
+          flashOn = !flashOn;
+          await cap.torchFeature().apply(flashOn);
+          document.getElementById("flashBtn").classList.toggle("active", flashOn);
+        }
+      } catch (_) {}
+    };
+
+    async function onBarcodeDetected(decodedText) {
+      if (!scanning) return;
+      if (navigator.vibrate) navigator.vibrate(60);
+      await stopCamera();
+      lookupBook("isbn:" + decodedText, decodedText);
+    }
+
+    async function lookupBook(query, rawIsbn) {
+      document.getElementById("sheetTitle").textContent = "책 정보 찾는 중...";
+      document.getElementById("sheetBody").innerHTML = `<p style="color:var(--muted);padding:16px 0;">잠시만 기다려 주세요...</p>`;
+      openSheet("resultSheet");
+
+      let found = null;
+      try {
+        const gRes = await fetch("https://www.googleapis.com/books/v1/volumes?q=" + encodeURIComponent(query));
+        const gData = await gRes.json();
+        if (gData.items && gData.items.length > 0) {
+          const v = gData.items[0].volumeInfo;
+          found = {
+            title: v.title || "",
+            author: (v.authors || []).join(", "),
+            publisher: v.publisher || "",
+            pages: v.pageCount || "",
+            cover: (v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || "").replace("http://", "https://"),
+            isbn: rawIsbn || ""
+          };
+        }
+      } catch (_) {}
+
+      if (!found && rawIsbn) {
+        try {
+          const oRes = await fetch("https://openlibrary.org/api/books?bibkeys=ISBN:" + encodeURIComponent(rawIsbn) + "&format=json&jscmd=data");
+          const oData = await oRes.json();
+          const b = oData["ISBN:" + rawIsbn];
+          if (b) {
+            found = {
+              title: b.title || "",
+              author: (b.authors || []).map(a => a.name).join(", "),
+              publisher: (b.publishers || []).map(p => p.name).join(", "),
+              pages: b.number_of_pages || "",
+              cover: (b.cover && (b.cover.medium || b.cover.small)) || "",
+              isbn: rawIsbn
+            };
+          }
+        } catch (_) {}
+      }
+
+      if (!found) {
+        document.getElementById("sheetTitle").textContent = "책 정보를 찾지 못했어요";
+        document.getElementById("sheetBody").innerHTML = `
+          <p style="color:var(--muted);line-height:1.5;">인식된 번호: <b>${rawIsbn || query}</b><br/>해외/구글 도서 DB에 없는 한국어 책일 수 있어요. 목록에 번호만 저장해 두고 하하에게 보내실 수 있어요.</p>
+          <div class="btn-row">
+            <button class="btn-primary" onclick='saveOnlyIsbn(${JSON.stringify(rawIsbn || query)})'>번호만 저장하기</button>
+            <button class="btn-secondary" onclick="resumeScan()">다시 찍기</button>
+          </div>
+        `;
+        return;
+      }
+
+      saveBookRecord(found);
+      document.getElementById("sheetTitle").textContent = "스캔 완료!";
+      document.getElementById("sheetBody").innerHTML = `
+        <div class="book-preview">
+          ${found.cover ? `<img src="${found.cover}" alt="표지" />` : `<div style="width:78px;height:110px;background:#262b38;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:26px;">📖</div>`}
+          <div class="book-info">
+            <h3>${escapeHtml(found.title)}</h3>
+            <p>저자: ${escapeHtml(found.author || "-")}</p>
+            <p>출판사: ${escapeHtml(found.publisher || "-")}</p>
+            <p>ISBN: ${escapeHtml(found.isbn || "-")}</p>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button class="btn-primary" onclick="resumeScan()">계속 찍기</button>
+          <button class="btn-secondary" onclick="openListFromResult()">목록 보기 (${savedBooks.length})</button>
+        </div>
+      `;
+    }
+
+    function saveOnlyIsbn(isbn) {
+      saveBookRecord({ title: "제목 미확인 (" + isbn + ")", author: "", publisher: "", pages: "", cover: "", isbn });
+      resumeScan();
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+    }
+
+    function openSheet(id) { document.getElementById(id).classList.add("open"); }
+    function closeSheet(id) {
+      document.getElementById(id).classList.remove("open");
+      if (id === "resultSheet" || id === "inputSheet" || id === "listSheet") {
+        startCamera();
+      }
+    }
+    function resumeScan() {
+      document.getElementById("resultSheet").classList.remove("open");
+      startCamera();
+    }
+    function openListFromResult() {
+      document.getElementById("resultSheet").classList.remove("open");
+      renderSavedList();
+      openSheet("listSheet");
+    }
+
+    document.getElementById("manualBtn").onclick = () => {
+      stopCamera();
+      document.getElementById("inputTitle").textContent = "ISBN 직접 입력";
+      document.getElementById("queryInput").value = "";
+      document.getElementById("queryInput").placeholder = "예: 9788953946729";
+      openSheet("inputSheet");
+    };
+    document.getElementById("searchBtn").onclick = () => {
+      stopCamera();
+      document.getElementById("inputTitle").textContent = "책 제목으로 검색";
+      document.getElementById("queryInput").value = "";
+      document.getElementById("queryInput").placeholder = "예: Magic Tree House";
+      openSheet("inputSheet");
+    };
+    function runManualLookup() {
+      const v = document.getElementById("queryInput").value.trim();
+      if (!v) return;
+      document.getElementById("inputSheet").classList.remove("open");
+      const digits = v.replace(/[^0-9Xx]/g, "");
+      if (digits.length === 10 || digits.length === 13) lookupBook("isbn:" + digits, digits);
+      else lookupBook(v, "");
+    }
+
+    document.getElementById("listBtn").onclick = () => {
+      stopCamera();
+      renderSavedList();
+      openSheet("listSheet");
+    };
+    function renderSavedList() {
+      const box = document.getElementById("savedList");
+      if (savedBooks.length === 0) {
+        box.innerHTML = `<p style="color:var(--muted);text-align:center;padding:20px 0;">아직 스캔한 책이 없어요.</p>`;
+        return;
+      }
+      box.innerHTML = savedBooks.map((b, idx) => `
+        <div class="saved-item">
+          <div>
+            <strong>${escapeHtml(b.title)}</strong>
+            <span>${escapeHtml(b.isbn || "")} ${b.author ? "· " + escapeHtml(b.author) : ""}</span>
+          </div>
+          <button class="icon-btn" onclick="removeBook(${idx})" style="width:30px;height:30px;font-size:13px;">✕</button>
+        </div>
+      `).join("");
+    }
+    function removeBook(idx) {
+      savedBooks.splice(idx, 1);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedBooks));
+      updateBadge();
+      renderSavedList();
+    }
+    function clearSavedBooks() {
+      savedBooks = [];
+      localStorage.setItem(STORAGE_KEY, "[]");
+      updateBadge();
+      renderSavedList();
+    }
+    async function copyBooksText() {
+      const text = savedBooks.map(b => `${b.isbn || ""} | ${b.title} | ${b.author || ""}`).join("\n");
+      try {
+        await navigator.clipboard.writeText(text);
+        alert("목록을 복사했어요! 하하 채팅창에 붙여넣어 주세요.");
+      } catch (_) {
+        prompt("아래 내용을 복사해서 하하에게 보내주세요.", text);
+      }
+    }
+
+    updateBadge();
+    startCamera();
+  </script>
+</body>
+</html>
