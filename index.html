@@ -257,9 +257,7 @@
             fps: 12,
             qrbox: { width: 280, height: 130 },
             formatsToSupport: [
-              Html5QrcodeSupportedFormats.EAN_13,
-              Html5QrcodeSupportedFormats.EAN_8,
-              Html5QrcodeSupportedFormats.UPC_A
+              Html5QrcodeSupportedFormats.EAN_13
             ]
           },
           onBarcodeDetected
@@ -305,11 +303,50 @@
       } catch (_) {}
     };
 
+    let lastCandidate = "";
+    let lastCandidateCount = 0;
+    let lastCandidateAt = 0;
+
+    function isValidIsbn13(code) {
+      if (!/^97[89]\d{10}$/.test(code)) return false;
+      let sum = 0;
+      for (let i = 0; i < 12; i++) {
+        sum += parseInt(code[i], 10) * (i % 2 === 0 ? 1 : 3);
+      }
+      const check = (10 - (sum % 10)) % 10;
+      return check === parseInt(code[12], 10);
+    }
+
     async function onBarcodeDetected(decodedText) {
       if (!scanning) return;
+      const digits = String(decodedText || "").replace(/\D/g, "");
+      if (!isValidIsbn13(digits)) return;
+      const now = Date.now();
+      if (digits === lastCandidate && now - lastCandidateAt < 2500) {
+        lastCandidateCount += 1;
+      } else {
+        lastCandidate = digits;
+        lastCandidateCount = 1;
+      }
+      lastCandidateAt = now;
+      if (lastCandidateCount < 2) {
+        document.getElementById("statusText").textContent = "바코드 확인 중... (" + digits + ")";
+        return;
+      }
+      lastCandidate = "";
+      lastCandidateCount = 0;
       if (navigator.vibrate) navigator.vibrate(60);
       await stopCamera();
-      lookupBook("isbn:" + decodedText, decodedText);
+      lookupBook("isbn:" + digits, digits);
+    }
+
+    async function copyTextQuick(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+        if (btn) { const old = btn.textContent; btn.textContent = "복사됨!"; setTimeout(() => { btn.textContent = old; }, 1400); }
+      } catch (_) {
+        prompt("복사할 ISBN:", text);
+      }
     }
 
     async function lookupBook(query, rawIsbn) {
@@ -322,15 +359,20 @@
         const gRes = await fetch("https://www.googleapis.com/books/v1/volumes?q=" + encodeURIComponent(query));
         const gData = await gRes.json();
         if (gData.items && gData.items.length > 0) {
-          const v = gData.items[0].volumeInfo;
-          found = {
-            title: v.title || "",
-            author: (v.authors || []).join(", "),
-            publisher: v.publisher || "",
-            pages: v.pageCount || "",
-            cover: (v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || "").replace("http://", "https://"),
-            isbn: rawIsbn || ""
-          };
+          const picked = rawIsbn
+            ? gData.items.find(it => (it.volumeInfo.industryIdentifiers || []).some(id => String(id.identifier || "").replace(/\D/g, "") === rawIsbn))
+            : gData.items[0];
+          if (picked && picked.volumeInfo) {
+            const v = picked.volumeInfo;
+            found = {
+              title: v.title || "",
+              author: (v.authors || []).join(", "),
+              publisher: v.publisher || "",
+              pages: v.pageCount || "",
+              cover: (v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || "").replace("http://", "https://"),
+              isbn: rawIsbn || ""
+            };
+          }
         }
       } catch (_) {}
 
@@ -377,8 +419,9 @@
           </div>
         </div>
         <div class="btn-row">
-          <button class="btn-primary" onclick="resumeScan()">계속 찍기</button>
-          <button class="btn-secondary" onclick="openListFromResult()">목록 보기 (${savedBooks.length})</button>
+          <button class="btn-primary" onclick='copyTextQuick(${JSON.stringify(found.isbn || found.title)}, this)'>ISBN 복사</button>
+          <button class="btn-secondary" onclick="resumeScan()">계속 찍기</button>
+          <button class="btn-secondary" onclick="openListFromResult()">목록 (${savedBooks.length})</button>
         </div>
       `;
     }
