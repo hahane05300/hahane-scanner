@@ -307,9 +307,8 @@
           range.min = caps.zoom.min || 1;
           range.max = Math.min(caps.zoom.max || 4, 4);
           range.step = caps.zoom.step || 0.1;
-          range.value = Math.min(1.5, parseFloat(range.max));
+          range.value = caps.zoom.min || 1;
           document.getElementById("zoomRow").style.display = "flex";
-          track.applyConstraints({ advanced: [{ zoom: parseFloat(range.value) }] }).catch(() => {});
           range.oninput = () => track.applyConstraints({ advanced: [{ zoom: parseFloat(range.value) }] }).catch(() => {});
         }
       } catch (_) {}
