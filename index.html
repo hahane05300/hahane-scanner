@@ -26,24 +26,18 @@
       font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
       overflow: hidden;
     }
-    .app {
-      position: relative; width: 100%; height: 100%; display: flex; flex-direction: column;
-    }
-    /* 카메라 전체 배경 */
+    .app { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; }
     .camera-stage {
       position: relative; flex: 1; background: #000; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
     }
-    #reader {
-      width: 100%; height: 100%;
-    }
-    #reader video {
-      width: 100% !important; height: 100% !important; object-fit: cover !important;
-    }
+    #nativeVideo, #reader { width: 100%; height: 100%; }
+    #nativeVideo { object-fit: cover; display: none; }
+    #reader { display: none; }
+    #reader video { width: 100% !important; height: 100% !important; object-fit: cover !important; }
     #reader__scan_region { height: 100% !important; }
     #reader__dashboard { display: none !important; }
 
-    /* 상단 바 */
     .top-bar {
       position: absolute; top: 0; left: 0; right: 0; z-index: 20;
       padding: calc(14px + env(safe-area-inset-top)) 16px 12px;
@@ -54,37 +48,41 @@
       width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2);
       background: rgba(255,255,255,0.14); backdrop-filter: blur(8px);
       color: #fff; font-size: 18px; display: flex; align-items: center; justify-content: center;
-      cursor: pointer;
+      cursor: pointer; position: relative;
     }
     .icon-btn.active { background: #facc15; color: #111; border-color: #facc15; }
+    .badge {
+      position: absolute; top: -3px; right: -3px; min-width: 18px; height: 18px;
+      border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; padding: 0 4px;
+    }
     .top-title { text-align: center; }
     .top-title h1 { margin: 0; font-size: 16px; font-weight: 700; }
-    .top-title p { margin: 3px 0 0; font-size: 12px; color: rgba(255,255,255,0.85); }
+    .top-title p { margin: 3px 0 0; font-size: 12px; color: rgba(255,255,255,0.88); }
 
-    /* 중앙 네모 스캔 가이드 */
     .guide-wrap {
       position: absolute; inset: 0; z-index: 10; pointer-events: none;
       display: flex; align-items: center; justify-content: center;
     }
     .guide-box {
-      width: min(82vw, 320px); height: 144px;
+      width: min(84vw, 330px); height: 150px;
       border: 2.5px solid rgba(255,255,255,0.92);
       border-radius: 16px;
       box-shadow: 0 0 0 9999px rgba(0,0,0,0.45);
       position: relative; display: flex; align-items: center; justify-content: center;
     }
+    .guide-box.locking { border-color: #facc15; }
+    .guide-box.locked { border-color: var(--ok); }
     .scan-line {
       width: 88%; height: 2.5px; background: var(--danger);
       box-shadow: 0 0 10px rgba(239,68,68,0.9);
-      border-radius: 2px;
-      animation: pulse 1.6s ease-in-out infinite;
+      border-radius: 2px; animation: pulse 1.4s ease-in-out infinite;
     }
     @keyframes pulse {
       0%, 100% { opacity: 0.95; transform: scaleX(0.98); }
       50% { opacity: 0.55; transform: scaleX(1.02); }
     }
 
-    /* 하단 컨트롤 */
     .bottom-bar {
       position: absolute; bottom: 0; left: 0; right: 0; z-index: 20;
       padding: 16px 20px calc(20px + env(safe-area-inset-bottom));
@@ -94,250 +92,396 @@
     .zoom-row {
       display: flex; align-items: center; gap: 12px; font-size: 13px; color: rgba(255,255,255,0.9);
     }
-    .zoom-row input[type="range"] {
-      flex: 1; accent-color: var(--accent); height: 5px;
-    }
-    .action-row {
-      display: flex; gap: 10px; justify-content: center;
-    }
+    .zoom-row input[type="range"] { flex: 1; accent-color: var(--accent); height: 5px; }
+    .action-row { display: flex; gap: 10px; }
     .pill-btn {
-      flex: 1; max-width: 170px; padding: 12px 14px; border-radius: 999px;
-      border: 1px solid rgba(255,255,255,0.22); background: rgba(30,35,48,0.88);
+      flex: 1; height: 46px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(255,255,255,0.14); backdrop-filter: blur(8px);
       color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
-      display: flex; align-items: center; justify-content: center; gap: 6px;
-    }
-    .status-note {
-      text-align: center; font-size: 11px; color: rgba(255,255,255,0.65);
     }
 
-    /* 결과/목록 시트 */
-    .sheet {
-      position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.65);
+    .sheet-bg {
+      position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.62);
       display: none; align-items: flex-end; justify-content: center;
     }
-    .sheet.open { display: flex; }
-    .sheet-card {
-      width: 100%; max-width: 520px; max-height: 84vh; overflow-y: auto;
-      background: var(--panel); border-top-left-radius: 20px; border-top-right-radius: 20px;
-      padding: 20px 18px calc(24px + env(safe-area-inset-bottom));
-      border-top: 1px solid var(--line);
+    .sheet-bg.open { display: flex; }
+    .sheet {
+      width: 100%; max-width: 520px; background: var(--panel);
+      border-radius: 22px 22px 0 0; border-top: 1px solid var(--line);
+      padding: 18px 18px calc(22px + env(safe-area-inset-bottom));
+      max-height: 82vh; overflow-y: auto;
     }
     .sheet-head {
-      display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;
+      display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;
     }
     .sheet-head h2 { margin: 0; font-size: 17px; }
+    .close-btn {
+      width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line);
+      background: rgba(255,255,255,0.08); color: var(--text); font-size: 16px; cursor: pointer;
+    }
     .book-preview {
-      display: flex; gap: 14px; background: rgba(255,255,255,0.04);
-      border: 1px solid var(--line); border-radius: 14px; padding: 14px;
+      display: flex; gap: 14px; padding: 14px; border-radius: 14px;
+      background: rgba(255,255,255,0.05); border: 1px solid var(--line); margin-bottom: 14px;
     }
-    .book-preview img {
-      width: 78px; height: 110px; object-fit: cover; border-radius: 8px; background: #262b38;
-      flex-shrink: 0;
-    }
+    .book-preview img { width: 78px; height: 110px; object-fit: cover; border-radius: 8px; background: #262b38; }
+    .book-info { flex: 1; min-width: 0; }
     .book-info h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.35; }
-    .book-info p { margin: 4px 0; font-size: 13px; color: var(--muted); }
-    .btn-row { display: flex; gap: 8px; margin-top: 14px; }
+    .book-info p { margin: 3px 0; font-size: 13px; color: var(--muted); word-break: break-all; }
+    .btn-row { display: flex; gap: 8px; margin-top: 10px; }
     .btn-primary, .btn-secondary {
-      flex: 1; padding: 12px; border-radius: 12px; border: none; font-size: 14px; font-weight: 700; cursor: pointer;
+      flex: 1; height: 46px; border-radius: 12px; border: none;
+      font-size: 14px; font-weight: 700; cursor: pointer;
     }
     .btn-primary { background: var(--accent); color: #fff; }
-    .btn-secondary { background: rgba(255,255,255,0.1); color: #fff; }
-    .input-box {
-      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
-      background: #0f131b; color: #fff; font-size: 15px; margin-bottom: 10px;
+    .btn-secondary { background: rgba(255,255,255,0.1); color: var(--text); border: 1px solid var(--line); }
+    .field {
+      width: 100%; height: 46px; border-radius: 12px; border: 1px solid var(--line);
+      background: rgba(255,255,255,0.06); color: var(--text); padding: 0 14px; font-size: 15px;
+      margin-bottom: 10px;
     }
-    .saved-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
     .saved-item {
-      display: flex; justify-content: space-between; align-items: center; gap: 10px;
-      padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.04);
-      border: 1px solid var(--line); font-size: 13px;
+      display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line);
     }
-    .saved-item strong { display: block; font-size: 14px; margin-bottom: 2px; }
-    .saved-item span { color: var(--muted); font-size: 12px; }
+    .saved-item:last-child { border-bottom: none; }
+    .saved-item .meta { flex: 1; min-width: 0; }
+    .saved-item .meta b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .saved-item .meta span { font-size: 12px; color: var(--muted); }
+    .del-btn {
+      border: 1px solid var(--line); background: transparent; color: var(--muted);
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <div class="app">
     <div class="camera-stage">
+      <video id="nativeVideo" playsinline autoplay muted></video>
       <div id="reader"></div>
 
       <div class="top-bar">
-        <button class="icon-btn" id="listBtn" title="찍은 책 목록">📚<span id="countBadge" style="font-size:11px;margin-left:2px;">0</span></button>
+        <button class="icon-btn" id="listBtn" title="스캔 목록">📚<span class="badge" id="listCount">0</span></button>
         <div class="top-title">
           <h1>바코드 스캔</h1>
-          <p id="statusText">바코드를 네모 안에 맞춰 주세요</p>
+          <p id="statusText">카메라 준비 중...</p>
         </div>
         <button class="icon-btn" id="flashBtn" title="플래시">⚡</button>
       </div>
 
       <div class="guide-wrap">
-        <div class="guide-box"><div class="scan-line"></div></div>
+        <div class="guide-box" id="guideBox"><div class="scan-line"></div></div>
       </div>
 
       <div class="bottom-bar">
         <div class="zoom-row" id="zoomRow" style="display:none;">
           <span>확대</span>
-          <input type="range" id="zoomRange" min="1" max="3" step="0.1" value="1" />
+          <input type="range" id="zoomRange" min="1" max="4" step="0.1" value="1" />
         </div>
         <div class="action-row">
           <button class="pill-btn" id="manualBtn">ISBN 직접 입력</button>
-          <button class="pill-btn" id="searchBtn">🔍 책 검색</button>
+          <button class="pill-btn" id="searchBtn">책 제목 검색</button>
         </div>
-        <div class="status-note">인식 엔진: 실시간 카메라 · EAN-13 책 바코드</div>
       </div>
     </div>
   </div>
 
   <!-- 결과 시트 -->
-  <div class="sheet" id="resultSheet">
-    <div class="sheet-card">
+  <div class="sheet-bg" id="resultSheet">
+    <div class="sheet">
       <div class="sheet-head">
-        <h2 id="sheetTitle">책 정보</h2>
-        <button class="icon-btn" onclick="closeSheet('resultSheet')" style="width:34px;height:34px;font-size:15px;">✕</button>
+        <h2 id="sheetTitle">스캔 결과</h2>
+        <button class="close-btn" onclick="closeSheet('resultSheet')">✕</button>
       </div>
       <div id="sheetBody"></div>
     </div>
   </div>
 
-  <!-- 직접 입력/검색 시트 -->
-  <div class="sheet" id="inputSheet">
-    <div class="sheet-card">
+  <!-- 입력 시트 -->
+  <div class="sheet-bg" id="inputSheet">
+    <div class="sheet">
       <div class="sheet-head">
         <h2 id="inputTitle">ISBN 직접 입력</h2>
-        <button class="icon-btn" onclick="closeSheet('inputSheet')" style="width:34px;height:34px;font-size:15px;">✕</button>
+        <button class="close-btn" onclick="closeSheet('inputSheet')">✕</button>
       </div>
-      <input class="input-box" id="queryInput" placeholder="예: 9788953946729 또는 책 제목" />
-      <button class="btn-primary" onclick="runManualLookup()" style="width:100%;">조회하기</button>
+      <input class="field" id="queryInput" placeholder="예: 9781472929204" inputmode="numeric" />
+      <button class="btn-primary" style="width:100%;" onclick="runManualLookup()">찾아보기</button>
     </div>
   </div>
 
-  <!-- 스캔한 목록 시트 -->
-  <div class="sheet" id="listSheet">
-    <div class="sheet-card">
+  <!-- 스캔 목록 시트 -->
+  <div class="sheet-bg" id="listSheet">
+    <div class="sheet">
       <div class="sheet-head">
-        <h2>스캔한 책 목록 (<span id="listCount">0</span>권)</h2>
-        <button class="icon-btn" onclick="closeSheet('listSheet')" style="width:34px;height:34px;font-size:15px;">✕</button>
+        <h2>스캔한 책 목록</h2>
+        <button class="close-btn" onclick="closeSheet('listSheet')">✕</button>
       </div>
-      <div class="btn-row" style="margin-top:0;margin-bottom:12px;">
-        <button class="btn-primary" onclick="copyBooksText()">📋 목록 복사</button>
-        <button class="btn-secondary" onclick="clearSavedBooks()">전체 비우기</button>
+      <div id="savedList"></div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn-primary" onclick="copySavedList()">목록 복사</button>
+        <button class="btn-secondary" onclick="clearSavedList()">전체 비우기</button>
       </div>
-      <div class="saved-list" id="savedList"></div>
     </div>
   </div>
 
   <script>
     const STORAGE_KEY = "hahane_scanned_books_v1";
+    let savedBooks = [];
+    try { savedBooks = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); } catch (_) {}
+
     let html5QrCode = null;
     let scanning = false;
+    let mode = ""; // "native" | "html5"
+    let mediaStream = null;
+    let videoTrack = null;
+    let nativeTimer = null;
     let flashOn = false;
-    let savedBooks = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+    const nativeVideo = document.getElementById("nativeVideo");
+    const readerEl = document.getElementById("reader");
+    const guideBox = document.getElementById("guideBox");
 
     function updateBadge() {
-      document.getElementById("countBadge").textContent = savedBooks.length;
       document.getElementById("listCount").textContent = savedBooks.length;
     }
-
-    function saveBookRecord(book) {
-      if (!savedBooks.some(b => b.isbn === book.isbn && book.isbn)) {
-        savedBooks.unshift(book);
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedBooks));
-        updateBadge();
+    function saveBookRecord(item) {
+      if (!item || !item.isbn) {
+        savedBooks.unshift(item);
+      } else {
+        savedBooks = savedBooks.filter(b => b.isbn !== item.isbn);
+        savedBooks.unshift(item);
       }
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedBooks));
+      updateBadge();
     }
 
-    async function startCamera() {
-      if (scanning) return;
-      document.getElementById("statusText").textContent = "바코드를 네모 안에 맞춰 주세요";
-      try {
-        if (!html5QrCode) html5QrCode = new Html5Qrcode("reader");
-        await html5QrCode.start(
-          { facingMode: "environment" },
-          {
-            fps: 12,
-            qrbox: { width: 280, height: 130 },
-            formatsToSupport: [
-              Html5QrcodeSupportedFormats.EAN_13
-            ]
-          },
-          onBarcodeDetected
-        );
-        scanning = true;
-        setupCameraCapabilities();
-      } catch (err) {
-        document.getElementById("statusText").textContent = "카메라를 켤 수 없어요 (권한 또는 HTTPS 확인)";
-      }
+    function isValidIsbn13(code) {
+      if (!/^97[89]\d{10}$/.test(code)) return false;
+      let sum = 0;
+      for (let i = 0; i < 12; i++) sum += parseInt(code[i], 10) * (i % 2 === 0 ? 1 : 3);
+      return ((10 - (sum % 10)) % 10) === parseInt(code[12], 10);
     }
-
-    async function stopCamera() {
-      if (!html5QrCode || !scanning) return;
-      try { await html5QrCode.stop(); } catch (_) {}
-      scanning = false;
-    }
-
-    function setupCameraCapabilities() {
-      try {
-        const track = html5QrCode.getRunningTrackCameraCapabilities && html5QrCode.getRunningTrackCameraCapabilities();
-        if (track && track.zoomFeature && track.zoomFeature().isSupported()) {
-          const z = track.zoomFeature();
-          const range = document.getElementById("zoomRange");
-          range.min = z.min();
-          range.max = Math.min(z.max(), 4);
-          range.step = z.step() || 0.1;
-          range.value = z.value();
-          document.getElementById("zoomRow").style.display = "flex";
-          range.oninput = () => z.apply(parseFloat(range.value));
-        }
-      } catch (_) {}
-    }
-
-    document.getElementById("flashBtn").onclick = async () => {
-      if (!html5QrCode || !scanning) return;
-      try {
-        const cap = html5QrCode.getRunningTrackCameraCapabilities();
-        if (cap && cap.torchFeature && cap.torchFeature().isSupported()) {
-          flashOn = !flashOn;
-          await cap.torchFeature().apply(flashOn);
-          document.getElementById("flashBtn").classList.toggle("active", flashOn);
-        }
-      } catch (_) {}
-    };
 
     let lastCandidate = "";
     let lastCandidateCount = 0;
     let lastCandidateAt = 0;
 
-    function isValidIsbn13(code) {
-      if (!/^97[89]\d{10}$/.test(code)) return false;
-      let sum = 0;
-      for (let i = 0; i < 12; i++) {
-        sum += parseInt(code[i], 10) * (i % 2 === 0 ? 1 : 3);
-      }
-      const check = (10 - (sum % 10)) % 10;
-      return check === parseInt(code[12], 10);
+    function resetCandidate() {
+      lastCandidate = "";
+      lastCandidateCount = 0;
+      lastCandidateAt = 0;
+      guideBox.classList.remove("locking", "locked");
     }
 
-    async function onBarcodeDetected(decodedText) {
+    async function handleDecoded(decodedText, requireDouble) {
       if (!scanning) return;
       const digits = String(decodedText || "").replace(/\D/g, "");
       if (!isValidIsbn13(digits)) return;
       const now = Date.now();
-      if (digits === lastCandidate && now - lastCandidateAt < 2500) {
-        lastCandidateCount += 1;
-      } else {
-        lastCandidate = digits;
-        lastCandidateCount = 1;
+      if (requireDouble) {
+        if (digits === lastCandidate && now - lastCandidateAt < 2000) {
+          lastCandidateCount += 1;
+        } else {
+          lastCandidate = digits;
+          lastCandidateCount = 1;
+        }
+        lastCandidateAt = now;
+        if (lastCandidateCount < 2) {
+          guideBox.classList.add("locking");
+          document.getElementById("statusText").textContent = "확인 중... " + digits;
+          return;
+        }
       }
-      lastCandidateAt = now;
-      if (lastCandidateCount < 2) {
-        document.getElementById("statusText").textContent = "바코드 확인 중... (" + digits + ")";
-        return;
-      }
-      lastCandidate = "";
-      lastCandidateCount = 0;
+      guideBox.classList.remove("locking");
+      guideBox.classList.add("locked");
+      resetCandidate();
       if (navigator.vibrate) navigator.vibrate(60);
       await stopCamera();
       lookupBook("isbn:" + digits, digits);
+    }
+
+    function setupTrackCapabilities(track) {
+      videoTrack = track;
+      try {
+        const caps = track.getCapabilities ? track.getCapabilities() : {};
+        if (caps.zoom) {
+          const range = document.getElementById("zoomRange");
+          range.min = caps.zoom.min || 1;
+          range.max = Math.min(caps.zoom.max || 4, 4);
+          range.step = caps.zoom.step || 0.1;
+          range.value = Math.min(1.5, parseFloat(range.max));
+          document.getElementById("zoomRow").style.display = "flex";
+          track.applyConstraints({ advanced: [{ zoom: parseFloat(range.value) }] }).catch(() => {});
+          range.oninput = () => track.applyConstraints({ advanced: [{ zoom: parseFloat(range.value) }] }).catch(() => {});
+        }
+      } catch (_) {}
+    }
+
+    async function startNativeScanner() {
+      const detector = new window.BarcodeDetector({ formats: ["ean_13"] });
+      mode = "native";
+      readerEl.style.display = "none";
+      nativeVideo.style.display = "block";
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 1920 },
+          height: { ideal: 1080 },
+          focusMode: { ideal: "continuous" }
+        },
+        audio: false
+      });
+      nativeVideo.srcObject = mediaStream;
+      await nativeVideo.play();
+      const tracks = mediaStream.getVideoTracks();
+      if (tracks[0]) setupTrackCapabilities(tracks[0]);
+      scanning = true;
+      document.getElementById("statusText").textContent = "고속 스캔 중 · 바코드를 맞춰 주세요";
+
+      let busy = false;
+      nativeTimer = setInterval(async () => {
+        if (!scanning || busy || nativeVideo.readyState < 2) return;
+        busy = true;
+        try {
+          const codes = await detector.detect(nativeVideo);
+          if (codes && codes.length) {
+            for (const c of codes) {
+              const raw = String(c.rawValue || "").replace(/\D/g, "");
+              if (isValidIsbn13(raw)) {
+                await handleDecoded(raw, true);
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+        busy = false;
+      }, 90);
+    }
+
+    async function startHtml5Scanner() {
+      mode = "html5";
+      nativeVideo.style.display = "none";
+      readerEl.style.display = "block";
+      if (!html5QrCode) {
+        html5QrCode = new Html5Qrcode("reader", {
+          experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+        });
+      }
+      await html5QrCode.start(
+        { facingMode: "environment" },
+        {
+          fps: 15,
+          qrbox: { width: 300, height: 140 },
+          formatsToSupport: [Html5QrcodeSupportedFormats.EAN_13]
+        },
+        (txt) => handleDecoded(txt, true)
+      );
+      scanning = true;
+      document.getElementById("statusText").textContent = "바코드를 네모 안에 맞춰 주세요";
+    }
+
+    async function startCamera() {
+      if (scanning) return;
+      resetCandidate();
+      document.getElementById("statusText").textContent = "카메라 켜는 중...";
+      let hasNative = false;
+      try {
+        if ("BarcodeDetector" in window) {
+          const fmts = await window.BarcodeDetector.getSupportedFormats();
+          hasNative = fmts.includes("ean_13");
+        }
+      } catch (_) {}
+
+      try {
+        if (hasNative) await startNativeScanner();
+        else await startHtml5Scanner();
+      } catch (err) {
+        try {
+          await stopCamera();
+          await startHtml5Scanner();
+        } catch (err2) {
+          document.getElementById("statusText").textContent = "카메라를 켤 수 없어요 (권한 또는 HTTPS 확인)";
+        }
+      }
+    }
+
+    async function stopCamera() {
+      scanning = false;
+      resetCandidate();
+      if (nativeTimer) { clearInterval(nativeTimer); nativeTimer = null; }
+      if (mode === "native") {
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(t => t.stop());
+          mediaStream = null;
+        }
+        nativeVideo.srcObject = null;
+        videoTrack = null;
+        flashOn = false;
+        document.getElementById("flashBtn").classList.remove("active");
+      } else if (html5QrCode) {
+        try { await html5QrCode.stop(); } catch (_) {}
+      }
+    }
+
+    document.getElementById("flashBtn").onclick = async () => {
+      if (!scanning) return;
+      try {
+        if (mode === "native" && videoTrack) {
+          const caps = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {};
+          if (caps.torch) {
+            flashOn = !flashOn;
+            await videoTrack.applyConstraints({ advanced: [{ torch: flashOn }] });
+            document.getElementById("flashBtn").classList.toggle("active", flashOn);
+          }
+        } else if (html5QrCode) {
+          const cap = html5QrCode.getRunningTrackCameraCapabilities();
+          if (cap && cap.torchFeature && cap.torchFeature().isSupported()) {
+            flashOn = !flashOn;
+            await cap.torchFeature().apply(flashOn);
+            document.getElementById("flashBtn").classList.toggle("active", flashOn);
+          }
+        }
+      } catch (_) {}
+    };
+
+    async function fetchWithTimeout(url, ms) {
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), ms);
+      try { return await fetch(url, { signal: ctrl.signal }); }
+      finally { clearTimeout(t); }
+    }
+
+    async function fetchGoogle(query, rawIsbn) {
+      const r = await fetchWithTimeout("https://www.googleapis.com/books/v1/volumes?q=" + encodeURIComponent(query), 4500);
+      const d = await r.json();
+      if (!d.items || !d.items.length) return null;
+      const picked = rawIsbn
+        ? d.items.find(it => (it.volumeInfo.industryIdentifiers || []).some(id => String(id.identifier || "").replace(/\D/g, "") === rawIsbn))
+        : d.items[0];
+      if (!picked || !picked.volumeInfo) return null;
+      const v = picked.volumeInfo;
+      return {
+        title: v.title || "",
+        author: (v.authors || []).join(", "),
+        publisher: v.publisher || "",
+        pages: v.pageCount || "",
+        cover: (v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || "").replace("http://", "https://"),
+        isbn: rawIsbn || ""
+      };
+    }
+
+    async function fetchOpenLibrary(rawIsbn) {
+      if (!rawIsbn) return null;
+      const r = await fetchWithTimeout("https://openlibrary.org/api/books?bibkeys=ISBN:" + encodeURIComponent(rawIsbn) + "&format=json&jscmd=data", 4500);
+      const d = await r.json();
+      const b = d["ISBN:" + rawIsbn];
+      if (!b) return null;
+      return {
+        title: b.title ? (b.subtitle ? b.title + ": " + b.subtitle : b.title) : "",
+        author: (b.authors || []).map(a => a.name).join(", "),
+        publisher: (b.publishers || []).map(p => p.name).join(", "),
+        pages: b.number_of_pages || "",
+        cover: (b.cover && (b.cover.medium || b.cover.small)) || "",
+        isbn: rawIsbn
+      };
     }
 
     async function copyTextQuick(text, btn) {
@@ -351,55 +495,23 @@
 
     async function lookupBook(query, rawIsbn) {
       document.getElementById("sheetTitle").textContent = "책 정보 찾는 중...";
-      document.getElementById("sheetBody").innerHTML = `<p style="color:var(--muted);padding:16px 0;">잠시만 기다려 주세요...</p>`;
+      document.getElementById("sheetBody").innerHTML = `<p style="color:var(--muted);padding:16px 0;">인식 번호: <b>${escapeHtml(rawIsbn || query)}</b></p>`;
       openSheet("resultSheet");
 
       let found = null;
-      try {
-        const gRes = await fetch("https://www.googleapis.com/books/v1/volumes?q=" + encodeURIComponent(query));
-        const gData = await gRes.json();
-        if (gData.items && gData.items.length > 0) {
-          const picked = rawIsbn
-            ? gData.items.find(it => (it.volumeInfo.industryIdentifiers || []).some(id => String(id.identifier || "").replace(/\D/g, "") === rawIsbn))
-            : gData.items[0];
-          if (picked && picked.volumeInfo) {
-            const v = picked.volumeInfo;
-            found = {
-              title: v.title || "",
-              author: (v.authors || []).join(", "),
-              publisher: v.publisher || "",
-              pages: v.pageCount || "",
-              cover: (v.imageLinks && (v.imageLinks.thumbnail || v.imageLinks.smallThumbnail) || "").replace("http://", "https://"),
-              isbn: rawIsbn || ""
-            };
-          }
-        }
-      } catch (_) {}
-
-      if (!found && rawIsbn) {
-        try {
-          const oRes = await fetch("https://openlibrary.org/api/books?bibkeys=ISBN:" + encodeURIComponent(rawIsbn) + "&format=json&jscmd=data");
-          const oData = await oRes.json();
-          const b = oData["ISBN:" + rawIsbn];
-          if (b) {
-            found = {
-              title: b.title || "",
-              author: (b.authors || []).map(a => a.name).join(", "),
-              publisher: (b.publishers || []).map(p => p.name).join(", "),
-              pages: b.number_of_pages || "",
-              cover: (b.cover && (b.cover.medium || b.cover.small)) || "",
-              isbn: rawIsbn
-            };
-          }
-        } catch (_) {}
-      }
+      const tasks = [];
+      if (rawIsbn) tasks.push(fetchOpenLibrary(rawIsbn).catch(() => null));
+      tasks.push(fetchGoogle(query, rawIsbn).catch(() => null));
+      const results = await Promise.all(tasks);
+      found = results.find(x => x && x.title) || null;
 
       if (!found) {
         document.getElementById("sheetTitle").textContent = "책 정보를 찾지 못했어요";
         document.getElementById("sheetBody").innerHTML = `
-          <p style="color:var(--muted);line-height:1.5;">인식된 번호: <b>${rawIsbn || query}</b><br/>해외/구글 도서 DB에 없는 한국어 책일 수 있어요. 목록에 번호만 저장해 두고 하하에게 보내실 수 있어요.</p>
+          <p style="color:var(--muted);line-height:1.5;">인식된 번호: <b>${escapeHtml(rawIsbn || query)}</b><br/>해외/구글 DB에 없는 책이거나 번호가 흔들렸을 수 있어요. 복사해서 「하하네 도서」 책장에 넣어 보세요.</p>
           <div class="btn-row">
-            <button class="btn-primary" onclick='saveOnlyIsbn(${JSON.stringify(rawIsbn || query)})'>번호만 저장하기</button>
+            <button class="btn-primary" onclick='copyTextQuick(${JSON.stringify(rawIsbn || query)}, this)'>ISBN 복사</button>
+            <button class="btn-secondary" onclick='saveOnlyIsbn(${JSON.stringify(rawIsbn || query)})'>저장</button>
             <button class="btn-secondary" onclick="resumeScan()">다시 찍기</button>
           </div>
         `;
@@ -438,9 +550,7 @@
     function openSheet(id) { document.getElementById(id).classList.add("open"); }
     function closeSheet(id) {
       document.getElementById(id).classList.remove("open");
-      if (id === "resultSheet" || id === "inputSheet" || id === "listSheet") {
-        startCamera();
-      }
+      if (id === "resultSheet" || id === "inputSheet" || id === "listSheet") startCamera();
     }
     function resumeScan() {
       document.getElementById("resultSheet").classList.remove("open");
@@ -456,14 +566,16 @@
       stopCamera();
       document.getElementById("inputTitle").textContent = "ISBN 직접 입력";
       document.getElementById("queryInput").value = "";
-      document.getElementById("queryInput").placeholder = "예: 9788953946729";
+      document.getElementById("queryInput").placeholder = "예: 9781472929204";
+      document.getElementById("queryInput").setAttribute("inputmode", "numeric");
       openSheet("inputSheet");
     };
     document.getElementById("searchBtn").onclick = () => {
       stopCamera();
       document.getElementById("inputTitle").textContent = "책 제목으로 검색";
       document.getElementById("queryInput").value = "";
-      document.getElementById("queryInput").placeholder = "예: Magic Tree House";
+      document.getElementById("queryInput").placeholder = "예: Saxon Tales";
+      document.getElementById("queryInput").setAttribute("inputmode", "text");
       openSheet("inputSheet");
     };
     function runManualLookup() {
@@ -481,40 +593,41 @@
       openSheet("listSheet");
     };
     function renderSavedList() {
-      const box = document.getElementById("savedList");
-      if (savedBooks.length === 0) {
-        box.innerHTML = `<p style="color:var(--muted);text-align:center;padding:20px 0;">아직 스캔한 책이 없어요.</p>`;
+      const el = document.getElementById("savedList");
+      if (!savedBooks.length) {
+        el.innerHTML = `<p style="color:var(--muted);text-align:center;padding:24px 0;">아직 스캔한 책이 없어요.</p>`;
         return;
       }
-      box.innerHTML = savedBooks.map((b, idx) => `
+      el.innerHTML = savedBooks.map((b, i) => `
         <div class="saved-item">
-          <div>
-            <strong>${escapeHtml(b.title)}</strong>
-            <span>${escapeHtml(b.isbn || "")} ${b.author ? "· " + escapeHtml(b.author) : ""}</span>
+          <div class="meta">
+            <b>${escapeHtml(b.title)}</b>
+            <span>${escapeHtml(b.isbn || "-")} ${b.author ? "· " + escapeHtml(b.author) : ""}</span>
           </div>
-          <button class="icon-btn" onclick="removeBook(${idx})" style="width:30px;height:30px;font-size:13px;">✕</button>
+          <button class="del-btn" onclick="removeSaved(${i})">✕</button>
         </div>
       `).join("");
     }
-    function removeBook(idx) {
+    function removeSaved(idx) {
       savedBooks.splice(idx, 1);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(savedBooks));
       updateBadge();
       renderSavedList();
     }
-    function clearSavedBooks() {
+    function clearSavedList() {
       savedBooks = [];
-      localStorage.setItem(STORAGE_KEY, "[]");
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedBooks));
       updateBadge();
       renderSavedList();
     }
-    async function copyBooksText() {
-      const text = savedBooks.map(b => `${b.isbn || ""} | ${b.title} | ${b.author || ""}`).join("\n");
+    async function copySavedList() {
+      const text = savedBooks.map(b => `${b.isbn} | ${b.title} | ${b.author || ""}`).join("\n");
+      if (!text) return;
       try {
         await navigator.clipboard.writeText(text);
-        alert("목록을 복사했어요! 하하 채팅창에 붙여넣어 주세요.");
+        alert("스캔 목록을 복사했어요! 하하네 도서에 붙여넣기 하시면 돼요.");
       } catch (_) {
-        prompt("아래 내용을 복사해서 하하에게 보내주세요.", text);
+        prompt("아래 내용을 복사하세요:", text);
       }
     }
 
