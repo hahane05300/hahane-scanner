@@ -96,7 +96,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var permissionButton: Button
     private lateinit var permissionSettings: Button
 
-    private val mainExecutor by lazy { ContextCompat.getMainExecutor(this) }
+    private val uiExecutor by lazy { ContextCompat.getMainExecutor(this) }
     private val analysisExecutor = Executors.newSingleThreadExecutor()
     private val isAnalyzing = AtomicBoolean(false)
 
@@ -119,12 +119,13 @@ class MainActivity : AppCompatActivity() {
     private var currentInfo: BookLookup.BookInfo? = null
     private var currentCover: Bitmap? = null
 
-    private val scanner by lazy {
+    private val scannerLazy = lazy {
         val options = BarcodeScannerOptions.Builder()
             .setBarcodeFormats(Barcode.FORMAT_EAN_13)
             .build()
         BarcodeScanning.getClient(options)
     }
+    private val scanner by scannerLazy
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -200,7 +201,7 @@ class MainActivity : AppCompatActivity() {
         isAnalyzing.set(false)
         analysisExecutor.shutdown()
         try {
-            if (::scanner.isInitialized) scanner.close()
+            if (scannerLazy.isInitialized()) scannerLazy.value.close()
         } catch (_: Exception) {
         }
         try {
@@ -317,7 +318,7 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 toast("카메라를 시작하지 못했어요: ${e.message}")
             }
-        }, mainExecutor)
+        }, uiExecutor)
     }
 
     @SuppressLint("UnsafeOptInUsageError")
