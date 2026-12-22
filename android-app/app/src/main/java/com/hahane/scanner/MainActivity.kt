@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var resultMeta: TextView
     private lateinit var resultIsbn: TextView
     private lateinit var resultProgress: ProgressBar
+    private lateinit var btnOpenShelf: Button
     private lateinit var btnCopyIsbn: Button
     private lateinit var btnCopyTitle: Button
     private lateinit var btnSaveNotfound: Button
@@ -155,6 +156,7 @@ class MainActivity : AppCompatActivity() {
         resultMeta = findViewById(R.id.resultMeta)
         resultIsbn = findViewById(R.id.resultIsbn)
         resultProgress = findViewById(R.id.resultProgress)
+        btnOpenShelf = findViewById(R.id.btnOpenShelf)
         btnCopyIsbn = findViewById(R.id.btnCopyIsbn)
         btnCopyTitle = findViewById(R.id.btnCopyTitle)
         btnSaveNotfound = findViewById(R.id.btnSaveNotfound)
@@ -253,6 +255,7 @@ class MainActivity : AppCompatActivity() {
             copyToClipboard("ISBN", isbn)
             toast("ISBN을 복사했어요: $isbn")
         }
+        btnOpenShelf.setOnClickListener { registerCurrentBookToShelf() }
         btnCopyTitle.setOnClickListener {
             val title = currentInfo?.title ?: return@setOnClickListener
             copyToClipboard("제목", title)
@@ -489,6 +492,7 @@ class MainActivity : AppCompatActivity() {
         coverImage.visibility = View.VISIBLE
         coverImage.setBackgroundColor(Color.parseColor("#E5E7EB"))
         resultProgress.visibility = View.VISIBLE
+        btnOpenShelf.visibility = View.GONE
         btnCopyIsbn.visibility = View.GONE
         btnCopyTitle.visibility = View.GONE
         btnSaveNotfound.visibility = View.GONE
@@ -530,6 +534,7 @@ class MainActivity : AppCompatActivity() {
             coverImage.setBackgroundColor(Color.parseColor("#E5E7EB"))
         }
 
+        btnOpenShelf.visibility = View.VISIBLE
         btnCopyIsbn.visibility = View.VISIBLE
         btnCopyTitle.visibility = View.VISIBLE
         btnSaveNotfound.visibility = View.GONE
@@ -552,6 +557,7 @@ class MainActivity : AppCompatActivity() {
         coverImage.setImageBitmap(null)
         coverImage.visibility = View.GONE
 
+        btnOpenShelf.visibility = View.VISIBLE
         btnCopyIsbn.visibility = View.VISIBLE
         btnCopyTitle.visibility = View.GONE
         btnSaveNotfound.visibility = View.VISIBLE
@@ -573,6 +579,75 @@ class MainActivity : AppCompatActivity() {
         lastCandidateAt = 0L
         paused = false
         overlay.scanning = true
+    }
+
+    // ---------------------------------------------------------------- 우리집 책장 등록 (피클 「하하네 도서」 연동)
+
+    // 파이프(|)와 줄바꿈은 구분자로 쓰므로 공백으로 치환한다
+    private fun sanitizeField(value: String?): String =
+        (value ?: "").replace(Regex("[\\r\\n\\u2028\\u2029|]"), " ").trim()
+
+    // HAHA_BOOK / HAHA_BOOKS 형식의 한 줄: isbn|title|author|publisher|pages
+    private fun bookLine(item: ScanItem): String =
+        listOf(
+            sanitizeField(item.isbn),
+            sanitizeField(item.title),
+            sanitizeField(item.author),
+            sanitizeField(item.publisher),
+            if (item.pages > 0) item.pages.toString() else ""
+        ).joinToString("|")
+
+    /**
+     * 결과 카드의 「🏠 우리집 책장 등록」:
+     * 1) 스캔 목록(SharedPreferences)에 자동 저장(중복 제거) → 2) 클립보드 복사 → 3) 피클 「하하네 도서」 딥링크 열기
+     */
+    private fun registerCurrentBookToShelf() {
+        val isbn = currentIsbn ?: return
+        val info = currentInfo
+        val item = if (info != null && !info.title.isNullOrBlank()) {
+            ScanItem(
+                isbn = isbn,
+                title = info.title ?: "",
+                author = info.authors ?: "",
+                publisher = info.publisher ?: "",
+                pages = info.pages ?: 0,
+                coverUrl = info.coverUrl ?: "",
+                time = System.currentTimeMillis()
+            )
+        } else {
+            ScanItem(isbn = isbn, time = System.currentTimeMillis())
+        }
+        addToHistory(item)
+        copyToClipboard("하하네 도서 책 정보", "HAHA_BOOK:" + bookLine(item))
+        openPickleBooks("복사했어요! 피클 앱 「하하네 도서」로 이동합니다.")
+    }
+
+    /**
+     * 결과 카드의 「🏠 전체 우리집 책장 등록」:
+     * 스캔 목록 전체를 HAHA_BOOKS: 형식으로 복사하고 피클 「하하네 도서」를 연다.
+     */
+    private fun registerHistoryToShelf(): Boolean {
+        if (history.isEmpty()) {
+            toast("등록할 책이 없어요")
+            return false
+        }
+        val payload = "HAHA_BOOKS:\n" + history.joinToString("\n") { bookLine(it) }
+        copyToClipboard("하하네 도서 책 목록", payload)
+        return openPickleBooks("${history.size}권 복사 완료! 피클 앱 「하하네 도서」로 이동합니다.")
+    }
+
+    private fun openPickleBooks(successToast: String): Boolean {
+        val uri = Uri.parse("pickle://mini-app?id=ba2350e6-f514-4152-a8cd-dfee7146fde9")
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, uri)
+            startActivity(intent)
+            toast(successToast)
+            true
+        } catch (e: Exception) {
+            // 해당 URI를 열 앱이 없으면 예외 없이 안내만 한다
+            toast("복사했어요! 피클 앱의 하하네 도서에서 '스캐너에서 가져오기'를 눌러 주세요.")
+            false
+        }
     }
 
     private fun loadCover(isbn: String, url: String) {
@@ -725,7 +800,7 @@ class MainActivity : AppCompatActivity() {
         root.addView(header)
 
         val subHeader = TextView(this).apply {
-            text = "같은 책은 한 번만 저장돼요 · 전체 복사는 「하하네 도서」 책장에 붙여넣기용"
+            text = "같은 책은 한 번만 저장돼요 · 「🏠 전체 우리집 책장 등록」을 누르면 피클 앱 「하하네 도서」로 바로 넘어가요"
             textSize = 11f
             setTextColor(Color.parseColor("#6B7280"))
             setPadding(0, dp(4), 0, dp(8))
@@ -844,6 +919,25 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(8), 0, 0)
         }
+        val registerAllBtn = Button(this).apply {
+            text = "🏠 전체 우리집 책장 등록"
+            textSize = 15f
+            setTypeface(typeface, Typeface.BOLD)
+            minHeight = dp(52)
+            setOnClickListener {
+                val opened = registerHistoryToShelf()
+                if (opened) dialog.dismiss()
+            }
+        }
+        root.addView(
+            registerAllBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(10)
+            }
+        )
         val copyAllBtn = Button(this).apply {
             text = "📋 전체 복사"
             textSize = 12f

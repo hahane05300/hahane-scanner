@@ -211,6 +211,20 @@
                 android:layout_marginTop="8dp"
                 android:indeterminate="true" />
 
+            <!-- 큰 기본 버튼: 클립보드 복사 + 피클 「하하네 도서」 바로 열기 -->
+            <Button
+                android:id="@+id/btnOpenShelf"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:minHeight="56dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
+                android:text="🏠 우리집 책장 등록"
+                android:textSize="17sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
