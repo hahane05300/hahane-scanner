@@ -186,6 +186,22 @@
                 android:textSize="18sp"
                 android:textStyle="bold" />
 
+            <!-- 🏠 우리집 책장 보유 배지 (중복 구매 방지!) -->
+            <TextView
+                android:id="@+id/ownedBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:paddingStart="12dp"
+                android:paddingTop="7dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="7dp"
+                android:text="🏠 이미 우리집 책장에 있어요!"
+                android:textColor="#FFFFFF"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <!-- 잠수네 책나무 단계 배지 (J0~J10 · K1~K10) -->
             <TextView
                 android:id="@+id/jamsuneBadge"

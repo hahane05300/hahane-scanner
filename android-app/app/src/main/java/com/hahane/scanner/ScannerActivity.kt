@@ -85,6 +85,7 @@ class ScannerActivity : AppCompatActivity() {
     private lateinit var manualButton: Button
     private lateinit var resultCard: View
     private lateinit var resultTitle: TextView
+    private lateinit var ownedBadge: TextView
     private lateinit var jamsuneBadge: TextView
     private lateinit var jamsuneDetail: TextView
     private lateinit var coverImage: ImageView
@@ -167,6 +168,7 @@ class ScannerActivity : AppCompatActivity() {
         manualButton = findViewById(R.id.manualButton)
         resultCard = findViewById(R.id.resultCard)
         resultTitle = findViewById(R.id.resultTitle)
+        ownedBadge = findViewById(R.id.ownedBadge)
         jamsuneBadge = findViewById(R.id.jamsuneBadge)
         jamsuneDetail = findViewById(R.id.jamsuneDetail)
         coverImage = findViewById(R.id.coverImage)
@@ -514,6 +516,7 @@ class ScannerActivity : AppCompatActivity() {
         resultCard.visibility = View.VISIBLE
         resultTitle.text = "책 정보를 찾는 중…"
         resultTitle.textSize = 18f
+        ownedBadge.visibility = View.GONE
         jamsuneBadge.visibility = View.GONE
         if (!JamsuneDb.isLoaded()) {
             jamsuneDetail.text = "잠수네 단계 보려면 '단계DB' 배지에서 파일 등록"
@@ -580,15 +583,15 @@ class ScannerActivity : AppCompatActivity() {
         btnResume.text = "계속 찍기"
         btnList.visibility = View.VISIBLE
 
-        // 잠수네 책나무 단계 배지 (DB 등록 시 즉시 조회 — 수 ms)
-        updateJamsuneBadge(info.title, info.authors)
+        // 잠수네 책나무 단계 배지 + 🏠 우리집 보유 배지 (DB 등록 시 즉시 조회 — 수 ms)
+        updateJamsuneBadge(info.title, info.authors, info.isbn)
     }
 
     private fun showNotFoundState(isbn: String) {
         resultCard.visibility = View.VISIBLE
         resultTitle.text = "책 정보를 찾지 못했어요"
         resultTitle.textSize = 18f
-        updateJamsuneUnknown()
+        updateJamsuneUnknown(isbn)
         resultAuthor.visibility = View.GONE
         resultMeta.visibility = View.VISIBLE
         resultMeta.text = "ISBN은 인식됐어요. 복사하거나 목록에 저장할 수 있어요."
@@ -612,6 +615,7 @@ class ScannerActivity : AppCompatActivity() {
 
     private fun resumeScanning() {
         resultCard.visibility = View.GONE
+        ownedBadge.visibility = View.GONE
         jamsuneBadge.visibility = View.GONE
         jamsuneDetail.visibility = View.GONE
         currentIsbn = null
@@ -650,10 +654,19 @@ class ScannerActivity : AppCompatActivity() {
             val sb = StringBuilder()
             sb.append("현재 저장된 단계 DB: ")
                 .append(String.format("%,d", JamsuneDb.count()))
-                .append("권\n")
+                .append("권")
+            if (JamsuneDb.ownedCount() > 0) {
+                sb.append(" · 🏠 우리집 보유 ")
+                    .append(String.format("%,d", JamsuneDb.ownedCount()))
+                    .append("권")
+            }
+            sb.append("\n")
                 .append(JamsuneDb.summaryText())
             if (detail.isNotBlank()) {
                 sb.append("\n\n").append(detail)
+            }
+            if (JamsuneDb.ownedCount() > 0) {
+                sb.append("\n\n🏠 보유 표시가 있는 책은 이미 우리집 책장에 있는 책이에요.")
             }
             sb.append("\n\n파일을 다시 불러오면 새 목록으로 바꿀 수 있어요.")
             sb.toString()
@@ -697,7 +710,9 @@ class ScannerActivity : AppCompatActivity() {
             }
             updateDbButton()
             if (n > 0) {
-                toast("잠수네 단계 DB ${String.format("%,d", n)}권 등록 완료!")
+                val owned = JamsuneDb.ownedCount()
+                val ownedPart = if (owned > 0) " · 🏠 보유 ${String.format("%,d", owned)}권" else ""
+                toast("잠수네 단계 DB ${String.format("%,d", n)}권 등록 완료!$ownedPart")
                 if (resultCard.visibility == View.VISIBLE) refreshJamsuneForCard()
             } else {
                 toast("파일을 읽지 못했어요. jamsune_index.json 파일인지 확인해 주세요.")
@@ -708,9 +723,9 @@ class ScannerActivity : AppCompatActivity() {
     private fun refreshJamsuneForCard() {
         val info = currentInfo
         if (info != null) {
-            updateJamsuneBadge(info.title, info.authors)
+            updateJamsuneBadge(info.title, info.authors, info.isbn)
         } else if (currentIsbn != null && resultProgress.visibility != View.VISIBLE) {
-            updateJamsuneUnknown()
+            updateJamsuneUnknown(currentIsbn)
         }
     }
 
@@ -719,19 +734,43 @@ class ScannerActivity : AppCompatActivity() {
         cornerRadius = dp(10).toFloat()
     }
 
-    private fun updateJamsuneBadge(title: String?, authors: String?) {
+    private fun updateJamsuneBadge(title: String?, authors: String?, isbn: String? = null) {
         if (!JamsuneDb.isLoaded()) {
+            ownedBadge.visibility = View.GONE
             jamsuneBadge.visibility = View.GONE
             jamsuneDetail.text = "잠수네 단계 보려면 '단계DB' 배지에서 파일 등록"
             jamsuneDetail.visibility = View.VISIBLE
             return
         }
-        val match = JamsuneDb.find(title, authors)
+        val match = JamsuneDb.findByIsbnOrTitle(isbn, title, authors)
         if (match == null) {
+            ownedBadge.visibility = View.GONE
             jamsuneBadge.text = "잠수네 책나무 미등재"
             jamsuneBadge.background = roundedBadge("#9CA3AF")
             jamsuneBadge.visibility = View.VISIBLE
             jamsuneDetail.text = "잠수네 책나무 목록에 없는 책이에요"
+            jamsuneDetail.visibility = View.VISIBLE
+            return
+        }
+        // 🏠 우리집 책장 보유 배지 — 중복 구매 방지! (주황/빨강 강조)
+        if (match.owned) {
+            ownedBadge.text = "🏠 이미 우리집 책장에 있어요!"
+            ownedBadge.background = roundedBadge("#DC2626")
+            ownedBadge.visibility = View.VISIBLE
+        } else {
+            ownedBadge.visibility = View.GONE
+        }
+        // 잠수네 책나무 목록 밖(우리집 책장 전용 추가 도서) 또는 ISBN 전용 매칭
+        if (match.isIsbnOnly) {
+            jamsuneBadge.visibility = View.GONE
+            jamsuneDetail.text = "우리집 책장 ISBN과 일치해요"
+            jamsuneDetail.visibility = View.VISIBLE
+            return
+        }
+        if (match.entry.isHomeOnly) {
+            jamsuneBadge.visibility = View.GONE
+            val who = match.author.ifBlank { title ?: "" }
+            jamsuneDetail.text = "잠수네 책나무 목록 밖 · 🏠 우리집 책장 보유 도서" + if (who.isNotBlank()) " ($who)" else ""
             jamsuneDetail.visibility = View.VISIBLE
             return
         }
@@ -753,16 +792,25 @@ class ScannerActivity : AppCompatActivity() {
         val detail = StringBuilder("잠수네 등재: ")
         detail.append(match.origTitle.ifBlank { title ?: "" })
         if (match.author.isNotBlank()) detail.append(" · ").append(match.author)
+        if (match.owned) detail.append("  ·  🏠 우리집 보유")
         jamsuneDetail.text = detail.toString()
         jamsuneDetail.visibility = View.VISIBLE
     }
 
-    private fun updateJamsuneUnknown() {
+    private fun updateJamsuneUnknown(isbn: String? = null) {
         jamsuneBadge.visibility = View.GONE
         if (!JamsuneDb.isLoaded()) {
+            ownedBadge.visibility = View.GONE
             jamsuneDetail.text = "잠수네 단계 보려면 '단계DB' 배지에서 파일 등록"
             jamsuneDetail.visibility = View.VISIBLE
+        } else if (isbn != null && JamsuneDb.isOwnedIsbn(isbn)) {
+            ownedBadge.text = "🏠 이미 우리집 책장에 있어요!"
+            ownedBadge.background = roundedBadge("#DC2626")
+            ownedBadge.visibility = View.VISIBLE
+            jamsuneDetail.text = "우리집 책장 ISBN과 일치해요"
+            jamsuneDetail.visibility = View.VISIBLE
         } else {
+            ownedBadge.visibility = View.GONE
             jamsuneDetail.text = "제목을 찾지 못해 잠수네 단계를 확인할 수 없어요"
             jamsuneDetail.visibility = View.VISIBLE
         }

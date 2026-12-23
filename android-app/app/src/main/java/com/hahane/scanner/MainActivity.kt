@@ -37,12 +37,14 @@ import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
 /**
- * 「하하네 책나무」 홈 화면 (하하네 스캐너 v1.3).
+ * 「하하네 책나무」 홈 화면 (하하네 스캐너 v1.4).
  *
  * - 상단 올리브그린 바: 단계DB 배지 · 하하네 책나무 · 📚 목록(N)
  * - 검색 + 바코드 바: 제목/저자 → 내부 JamsuneDb 실시간 검색, ISBN → BookLookup 조회,
  *   오른쪽 바코드 아이콘 → ScannerActivity(초고속 카메라 스캐너)
- * - 본문: 단계 칩(J0~J10 · K4~K10 · 🎧 음원) + 가로 스크롤 섹션 3개(한글책 · 영어책 · 음원)
+ * - 본문: 단계 칩(전체 · 🏠 보유 · J0~J10 · K4~K10 · 🎧 음원) + 가로 스크롤 섹션
+ *   (🏠 우리집 책장 보유 · 한글책 · 영어책 · 음원)
+ * - v1.4: jamsune_index.json v2의 owned(7번째 필드)로 우리집 책장 961권 보유 표시
  * - 하단 내비: 책나무 / 바코드 스캔 / 음원 / 스캔 목록
  *
  * 책 목록은 기기에 한 번 저장해 둔 앱 내부 파일(filesDir/jamsune_index.json)만 읽어 그린다.
@@ -261,10 +263,18 @@ class MainActivity : AppCompatActivity() {
             val sb = StringBuilder()
             sb.append("현재 저장된 단계 DB: ")
                 .append(String.format("%,d", JamsuneDb.count()))
-                .append("권\n")
-                .append(JamsuneDb.summaryText())
+                .append("권")
+            if (JamsuneDb.ownedCount() > 0) {
+                sb.append(" · 🏠 우리집 보유 ")
+                    .append(String.format("%,d", JamsuneDb.ownedCount()))
+                    .append("권")
+            }
+            sb.append("\n").append(JamsuneDb.summaryText())
             if (detail.isNotBlank()) {
                 sb.append("\n\n").append(detail)
+            }
+            if (JamsuneDb.ownedCount() > 0) {
+                sb.append("\n\n🏠 보유 표시가 있는 책은 이미 우리집 책장에 있는 책이에요.")
             }
             sb.append("\n\n이 파일은 이 기기의 앱 내부 저장소에만 보관돼요.")
             sb.append("\n파일을 다시 불러오면 새 목록으로 바꿀 수 있어요.")
@@ -303,7 +313,9 @@ class MainActivity : AppCompatActivity() {
             }
             updateDbButton()
             if (n > 0) {
-                toast("잠수네 단계 DB ${String.format("%,d", n)}권 등록 완료!")
+                val owned = JamsuneDb.ownedCount()
+                val ownedPart = if (owned > 0) " · 🏠 보유 ${String.format("%,d", owned)}권" else ""
+                toast("잠수네 단계 DB ${String.format("%,d", n)}권 등록 완료!$ownedPart")
                 renderHome()
                 val q = searchInput.text.toString().trim()
                 if (q.isNotEmpty()) {
@@ -324,6 +336,7 @@ class MainActivity : AppCompatActivity() {
         chipViews.clear()
         val labels = ArrayList<String>()
         labels.add("전체")
+        labels.add("🏠 보유")
         for (i in 0..10) labels.add("J$i")
         for (i in 4..10) labels.add("K$i")
         labels.add("🎧 음원")
@@ -379,6 +392,13 @@ class MainActivity : AppCompatActivity() {
                                 { it.displayTitle.lowercase() }
                             )
                         )
+                    label == "🏠 보유" -> "🏠 우리집 책장 보유" to JamsuneDb.distinctOwned()
+                        .sortedWith(
+                            compareBy(
+                                { JamsuneDb.levelOrder(it.level) },
+                                { it.displayTitle.lowercase() }
+                            )
+                        )
                     label == "🎧 음원" -> "🎧 음원 있는 책" to JamsuneDb.distinctForDisplay(JamsuneDb.audioEntries())
                         .sortedWith(
                             compareBy(
@@ -413,16 +433,23 @@ class MainActivity : AppCompatActivity() {
         val audioAll = JamsuneDb.distinctForDisplay(JamsuneDb.audioEntries())
             .sortedWith(compareBy({ JamsuneDb.levelOrder(it.level) }, { it.displayTitle.lowercase() }))
 
+        val ownedAll = JamsuneDb.distinctOwned()
+            .sortedWith(compareBy({ JamsuneDb.levelOrder(it.level) }, { it.displayTitle.lowercase() }))
+
         val koreanPick = koreanAll.shuffled(rnd).take(20)
         val englishPick = englishAll.shuffled(rnd).take(20)
         val audioPick = audioAll.shuffled(rnd).take(20)
+        val ownedPick = ownedAll.shuffled(rnd).take(20)
 
+        if (ownedPick.isNotEmpty()) {
+            addSection("🏠 우리집 책장 보유", ownedPick) { applyChip("🏠 보유") }
+        }
         addSection("한글책 K4~K10", koreanPick) { openStandaloneFilter("한글책 K4~K10", koreanAll) }
         addSection("영어책 J0~J10", englishPick) { openStandaloneFilter("영어책 J0~J10", englishAll) }
         addSection("영어책 음원 있는 책", audioPick) { applyChip("🎧 음원") }
 
         homeContent.addView(TextView(this).apply {
-            text = "표지를 누르면 상세 정보와 「🏠 우리집 책장 등록」 버튼이 나와요 · 추천은 열 때마다 새로 섞여요"
+            text = "🏠 = 이미 우리집 책장에 있는 책 · 표지를 누르면 상세 정보와 「🏠 우리집 책장 등록」 버튼이 나와요"
             textSize = 11f
             setTextColor(Color.parseColor("#8A937C"))
             gravity = Gravity.CENTER
@@ -684,7 +711,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         frame.addView(TextView(this).apply {
-            text = e.levelLabel
+            text = if (e.isHomeOnly) "우리집" else e.levelLabel
             textSize = 12f
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
@@ -715,6 +742,24 @@ class MainActivity : AppCompatActivity() {
                 ).apply { setMargins(0, dp(5), dp(5), 0) }
             })
         }
+        if (e.owned) {
+            frame.addView(TextView(this).apply {
+                text = "🏠 보유"
+                textSize = 9f
+                setTextColor(Color.WHITE)
+                setTypeface(typeface, Typeface.BOLD)
+                setPadding(dp(5), dp(1), dp(5), dp(1))
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#DC2626"))
+                    cornerRadius = dp(8).toFloat()
+                }
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START
+                ).apply { setMargins(dp(10), dp(5), 0, 0) }
+            })
+        }
         // 책등 느낌의 왼쪽 진한 띠
         frame.addView(View(this).apply {
             setBackgroundColor(Color.parseColor("#1A000000"))
@@ -730,9 +775,9 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = GradientDrawable().apply {
-                setColor(Color.WHITE)
+                setColor(Color.parseColor(if (e.owned) "#FFF7ED" else "#FFFFFF"))
                 cornerRadius = dp(10).toFloat()
-                setStroke(dp(1), Color.parseColor("#E5E9DC"))
+                setStroke(dp(1), Color.parseColor(if (e.owned) "#FDBA74" else "#E5E9DC"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -745,7 +790,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(46), dp(64))
         }
         mini.addView(TextView(this).apply {
-            text = e.levelLabel
+            text = if (e.isHomeOnly) "🏠" else e.levelLabel
             textSize = 10f
             setTextColor(Color.WHITE)
             setTypeface(typeface, Typeface.BOLD)
@@ -771,6 +816,17 @@ class MainActivity : AppCompatActivity() {
                 )
             })
         }
+        if (e.owned) {
+            mini.addView(TextView(this).apply {
+                text = "🏠"
+                textSize = 9f
+                layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP or Gravity.START
+                )
+            })
+        }
         row.addView(mini)
 
         val col = LinearLayout(this).apply {
@@ -788,13 +844,18 @@ class MainActivity : AppCompatActivity() {
             ellipsize = TextUtils.TruncateAt.END
         })
         val parts = ArrayList<String>()
+        if (e.owned) parts.add("🏠 보유")
         if (e.author.isNotBlank()) parts.add(e.author)
-        parts.add((if (e.isKorean) "📗 " else "📘 ") + e.levelLabel + " · " + e.categoryLabel)
+        if (e.isHomeOnly) {
+            parts.add("🏠 우리집 책장")
+        } else {
+            parts.add((if (e.isKorean) "📗 " else "📘 ") + e.levelLabel + " · " + e.categoryLabel)
+        }
         if (e.hasAudio) parts.add("🎧 음원")
         col.addView(TextView(this).apply {
             text = parts.joinToString(" · ")
             textSize = 12f
-            setTextColor(Color.parseColor("#6B7280"))
+            setTextColor(Color.parseColor(if (e.owned) "#9A3412" else "#6B7280"))
             maxLines = 2
             setPadding(0, dp(2), 0, 0)
         })
@@ -878,14 +939,21 @@ class MainActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- 상세 카드 대화상자
 
     private fun showEntryDialog(e: JamsuneDb.Entry) {
-        val badge = (if (e.isKorean) "📗 " else "📘 ") + e.levelLabel + " · " + e.categoryLabel +
-            if (e.hasAudio) "  🎧 음원" else ""
+        val badge = if (e.isHomeOnly) {
+            "🏠 우리집 책장 (잠수네 책나무 단계 밖)"
+        } else {
+            (if (e.isKorean) "📗 " else "📘 ") + e.levelLabel + " · " + e.categoryLabel +
+                if (e.hasAudio) "  🎧 음원" else ""
+        }
         val message = StringBuilder()
         message.append("📖 ").append(e.displayTitle).append("\n\n")
+        if (e.owned) message.append("🏠 우리집 책장  있음 ✓ (이미 보유)\n")
         message.append("잠수네 단계  ").append(badge).append("\n")
         if (e.author.isNotBlank()) message.append("저자  ").append(e.author).append("\n")
-        message.append("음원  ").append(if (e.hasAudio) "🎧 있음" else "없음").append("\n")
-        message.append("분류  ").append(e.categoryLabel)
+        if (!e.isHomeOnly) {
+            message.append("음원  ").append(if (e.hasAudio) "🎧 있음" else "없음").append("\n")
+            message.append("분류  ").append(e.categoryLabel)
+        }
 
         AlertDialog.Builder(this)
             .setTitle(e.displayTitle)
@@ -1057,14 +1125,23 @@ class MainActivity : AppCompatActivity() {
             sb.append("ISBN  ").append(isbn).append("\n")
 
             if (JamsuneDb.isLoaded()) {
-                val match = JamsuneDb.find(info.title, info.authors)
+                val match = JamsuneDb.findByIsbnOrTitle(isbn, info.title, info.authors)
                 if (match != null) {
-                    val isK = match.level.startsWith("K")
-                    sb.append("\n잠수네 책나무  ")
-                        .append(if (isK) "📗 " else "📘 ")
-                        .append(match.level.ifBlank { "등재" })
-                        .append(" · ").append(match.category.ifBlank { if (isK) "한글책" else "영어책" })
-                    if (match.hasAudio) sb.append("  🎧 음원")
+                    if (match.owned) sb.append("\n🏠 우리집 책장  있음 ✓ (이미 보유!)\n")
+                    if (match.isIsbnOnly) {
+                        sb.append("\n잠수네 책나무  미등재")
+                    } else {
+                        val isK = match.level.startsWith("K")
+                        if (match.entry.isHomeOnly) {
+                            sb.append("\n잠수네 책나무  미등재 · 🏠 우리집 책장")
+                        } else {
+                            sb.append("\n잠수네 책나무  ")
+                                .append(if (isK) "📗 " else "📘 ")
+                                .append(match.level.ifBlank { "등재" })
+                                .append(" · ").append(match.category.ifBlank { if (isK) "한글책" else "영어책" })
+                            if (match.hasAudio) sb.append("  🎧 음원")
+                        }
+                    }
                 } else {
                     sb.append("\n잠수네 책나무  미등재")
                 }

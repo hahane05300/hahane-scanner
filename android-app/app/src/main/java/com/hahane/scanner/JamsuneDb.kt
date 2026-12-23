@@ -8,9 +8,12 @@ import java.io.File
 /**
  * 잠수네 책나무 오프라인 단계 DB (jamsune_index.json) — 앱 내부 전용 저장소(filesDir)에서만 읽는다.
  *
- * 파일 형식:
- *   {"v":1,"total":13048,"counts":{...},
- *    "books":[[normTitle, level, category, author, hasAudio(0/1), origTitle], ...]}
+ * 파일 형식 (v1 은 6필드, v2 는 7필드 — 둘 다 호환):
+ *   {"v":2,"total":13417,"ownedCount":1043,"ownedIsbns":["978..."],
+ *    "counts":{...},
+ *    "books":[[normTitle, level, category, author, hasAudio(0/1), origTitle, owned(0/1)], ...]}
+ *   owned(7번째 필드, 없으면 0) = 우리집 책장에 있는 책.
+ *   ownedIsbns(선택) = ISBN 만으로 보유를 판정할 수 있는 목록.
  *
  * 정규화·매칭 규칙은 mini-apps/hahane-books/app.py 의 `_norm_title`, `_title_variants`,
  * `_match_in_array` 와 같은 규칙으로 맞췄다.
@@ -22,13 +25,17 @@ object JamsuneDb {
 
     const val FILE_NAME = "jamsune_index.json"
 
+    /** 잠수네 책나무 단계가 없는 우리집 책장 전용 도서의 분류 값 */
+    const val HOME_ONLY_CATEGORY = "우리집 책장"
+
     data class Entry(
         val normTitle: String,
         val level: String,
         val category: String,
         val author: String,
         val hasAudio: Boolean,
-        val origTitle: String
+        val origTitle: String,
+        val owned: Boolean = false
     ) {
         val authorTokens: Set<String> by lazy { authorTokens(author) }
 
@@ -38,6 +45,9 @@ object JamsuneDb {
         val isKorean: Boolean get() = level.startsWith("K")
 
         val levelLabel: String get() = level.ifBlank { "등재" }
+
+        /** 잠수네 책나무 단계에는 없고 우리집 책장에만 있는 책 */
+        val isHomeOnly: Boolean get() = category == HOME_ONLY_CATEGORY
 
         val categoryLabel: String
             get() = category.ifBlank { if (isKorean) "한글책" else "영어책" }
@@ -60,7 +70,21 @@ object JamsuneDb {
         val author: String get() = entry.author
         val hasAudio: Boolean get() = entry.hasAudio
         val origTitle: String get() = entry.origTitle
+        val owned: Boolean get() = entry.owned
+        /** ISBN(ownedIsbns) 우선 매칭으로 만든 합성 항목인지 */
+        val isIsbnOnly: Boolean get() = entry.normTitle.isEmpty()
     }
+
+    /** ownedIsbns ISBN 일치로만 보유를 판정했을 때 쓰는 합성 항목 */
+    private val OWNED_ISBN_ENTRY = Entry(
+        normTitle = "",
+        level = "",
+        category = HOME_ONLY_CATEGORY,
+        author = "",
+        hasAudio = false,
+        origTitle = "",
+        owned = true
+    )
 
     // ------------------------------------------------------------------ 상태
 
@@ -79,23 +103,36 @@ object JamsuneDb {
     @Volatile
     private var loadedCount: Int = 0
 
+    @Volatile
+    private var ownedCountCache: Int = 0
+
+    @Volatile
+    private var ownedIsbnSet: Set<String> = emptySet()
+
     fun isLoaded(): Boolean = loadedCount > 0
 
     fun count(): Int = loadedCount
 
+    /** 우리집 책장 보유(owned=1)로 표시된 DB 항목 수 */
+    fun ownedCount(): Int = ownedCountCache
+
+    fun ownedEntries(): List<Entry> = entries.filter { it.owned }
+
     fun levelCounts(): Map<String, Int> = levelCounts
 
-    /** 대화상자에 보여 줄 요약 문구 (예: "영어 J0~J10 10,574권 · 한글 K4~K10 2,458권") */
+    /** 대화상자에 보여 줄 요약 문구 (예: "영어 J0~J10 10,574권 · 한글 K4~K10 2,458권 · 🏠 우리집 책장 369권") */
     fun summaryText(): String {
         if (loadedCount <= 0) return ""
         val counts = levelCounts
         val english = counts.filterKeys { it.startsWith("J") }.values.sum()
         val korean = counts.filterKeys { it.startsWith("K") }.values.sum()
-        val unknown = counts.filterKeys { !it.startsWith("J") && !it.startsWith("K") }.values.sum()
+        val homeOnly = entries.count { it.isHomeOnly }
+        val unknown = counts.filterKeys { !it.startsWith("J") && !it.startsWith("K") }.values.sum() - homeOnly
         val sb = StringBuilder()
         sb.append("영어 J0~J10 ").append(String.format("%,d", english)).append("권")
         sb.append(" · 한글 K4~K10 ").append(String.format("%,d", korean)).append("권")
         if (unknown > 0) sb.append(" · 레벨 미지정 ").append(unknown).append("권")
+        if (homeOnly > 0) sb.append(" · 🏠 우리집 책장 ").append(String.format("%,d", homeOnly)).append("권")
         return sb.toString()
     }
 
@@ -116,8 +153,10 @@ object JamsuneDb {
         lines.addAll(j)
         val k = listOf(line("K", 1, 5), line("K", 6, 10)).filter { it.isNotEmpty() }
         lines.addAll(k)
-        val unknown = counts.filterKeys { !it.startsWith("J") && !it.startsWith("K") }.values.sum()
+        val homeOnly = entries.count { it.isHomeOnly }
+        val unknown = counts.filterKeys { !it.startsWith("J") && !it.startsWith("K") }.values.sum() - homeOnly
         if (unknown > 0) lines.add("레벨 미지정 ${unknown}권")
+        if (homeOnly > 0) lines.add("🏠 우리집 책장 전용(잠수네 단계 밖) ${String.format("%,d", homeOnly)}권")
         return lines.joinToString("\n")
     }
 
@@ -178,13 +217,18 @@ object JamsuneDb {
                 category = row.optString(2),
                 author = row.optString(3),
                 hasAudio = row.optInt(4) == 1,
-                origTitle = row.optString(5)
+                origTitle = row.optString(5),
+                // v1(6필드)에는 7번째 필드가 없어 optInt(6) == 0 → owned = false
+                owned = row.optInt(6) == 1
             )
             list.add(e)
 
-            // 같은 정규화 제목이 여러 번 나오면 음원 정보가 있는 쪽을 우선 보관
+            // 같은 정규화 제목이 여러 번 나오면 보유(owned) → 음원 정보 순으로 우선 보관
             val prev = exact[norm]
-            if (prev == null || (!prev.hasAudio && e.hasAudio)) {
+            val better = prev == null ||
+                (!prev.owned && e.owned) ||
+                (prev.owned == e.owned && !prev.hasAudio && e.hasAudio)
+            if (better) {
                 exact[norm] = e
             }
             if (norm.endsWith("시리즈")) {
@@ -198,13 +242,27 @@ object JamsuneDb {
         }
         if (list.isEmpty()) return false
 
+        // v2: ownedIsbns (ISBN 만으로 보유 판정할 수 있는 목록 — 없으면 빈 배열/필드 없음)
+        val isbnSet = HashSet<String>()
+        root.optJSONArray("ownedIsbns")?.let { arr2 ->
+            for (i in 0 until arr2.length()) {
+                val s = normalizeIsbn(arr2.optString(i))
+                if (s.isNotEmpty()) isbnSet.add(s)
+            }
+        }
+
         entries = list
         exactMap = exact
         seriesMap = series
         levelCounts = counts
         loadedCount = list.size
+        ownedCountCache = list.count { it.owned }
+        ownedIsbnSet = isbnSet
         return true
     }
+
+    private fun normalizeIsbn(raw: String?): String =
+        raw?.filter { it.isDigit() || it == 'X' || it == 'x' }?.uppercase() ?: ""
 
     // ------------------------------------------------------------------ 홈 화면 탐색용
 
@@ -212,6 +270,9 @@ object JamsuneDb {
 
     /** 레벨별 (예: "J4") 책 목록 */
     fun entriesForLevel(level: String): List<Entry> = entries.filter { it.level == level }
+
+    /** 표지·목록에 같은 책이 반복되지 않게 걸러 낸 우리집 책장 보유 목록 */
+    fun distinctOwned(): List<Entry> = distinctForDisplay(ownedEntries())
 
     /** 레벨 범위 (예: "J", 0, 10 → J0~J10) */
     fun entriesForLevels(prefix: String, from: Int, to: Int): List<Entry> {
@@ -309,6 +370,29 @@ object JamsuneDb {
     }
 
     // ------------------------------------------------------------------ 매칭
+
+    /**
+     * ISBN 우선 + 제목/저자 매칭 (v1.4).
+     *  - ownedIsbns 에 ISBN 이 있으면 즉시 owned = true 로 반환 (제목 매칭 결과가 있으면 그 단계 정보에 덮어쓴다)
+     *  - 없으면 기존 find(title, author) 결과를 그대로 반환
+     */
+    fun findByIsbnOrTitle(isbn: String?, title: String?, author: String?): Match? {
+        if (loadedCount <= 0) return null
+        val normIsbn = normalizeIsbn(isbn)
+        if (normIsbn.isNotEmpty() && ownedIsbnSet.contains(normIsbn)) {
+            val byTitle = find(title, author)
+            val e = byTitle?.entry?.copy(owned = true) ?: OWNED_ISBN_ENTRY
+            return Match(e, 100.0, "owned-isbn")
+        }
+        return find(title, author)
+    }
+
+    /** ownedIsbns 에 들어 있는 ISBN 인지 */
+    fun isOwnedIsbn(isbn: String?): Boolean {
+        if (loadedCount <= 0) return false
+        val normIsbn = normalizeIsbn(isbn)
+        return normIsbn.isNotEmpty() && ownedIsbnSet.contains(normIsbn)
+    }
 
     fun find(title: String?, author: String? = null): Match? {
         if (loadedCount <= 0) return null
